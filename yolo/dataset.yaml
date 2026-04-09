@@ -1,0 +1,8 @@
+path: .
+train: train_dataset/images
+val: train_dataset/images
+predict: val/images
+names:
+  0: 短
+  1: 长
+nc: 2
