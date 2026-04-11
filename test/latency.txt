@@ -1,0 +1,321 @@
+(base) PS C:\Users\admin\Desktop\a123\mu> & C:/Users/admin/.conda/envs/yolo/python.exe c:/Users/admin/Desktop/a123/mu/action.py
+capture_backend=mss
+capture_region={'left': 2560, 'top': 200, 'width': 1920, 'height': 1080}, fps=20.0, monitor_index=1
+keyboard_action_enabled=True
+Press 'q' or ESC to quit.
+[heartbeat] frame=0 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=72.26 top=none
+[heartbeat] frame=60 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=40.31 top=none
+[heartbeat] frame=120 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=51.57 top=none
+[heartbeat] frame=180 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=48.64 top=none
+[heartbeat] frame=240 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=44.03 top=none
+[heartbeat] frame=300 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=36.69 top=none
+[heartbeat] frame=360 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=47.49 top=none
+[trigger] frame=406 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.181 local=(763.5,813.4) latency_ms=50.64
+[release] lane=lane_1 key=d
+[trigger] frame=420 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.516 local=(736.2,769.8) latency_ms=72.66
+[heartbeat] frame=420 det=1 lane_candidates=1 candidates_after_cls=1 active_holds=1 infer_ms=72.85 top=c1@(736.2,769.8) conf=0.516
+[release] lane=lane_1 key=d
+[trigger] frame=425 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.172 local=(846.4,783.3) latency_ms=50.50
+[release] lane=lane_2 key=f
+[trigger] frame=430 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.363 local=(737.1,714.4) latency_ms=67.82
+[release] lane=lane_1 key=d
+[trigger] frame=441 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.328 local=(737.0,713.9) latency_ms=61.90
+[release] lane=lane_1 key=d
+[trigger] frame=448 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.051 local=(847.1,877.1) latency_ms=50.51
+[release] lane=lane_2 key=f
+[trigger] frame=453 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.168 local=(965.2,769.2) latency_ms=50.26
+[release] lane=lane_3 key=j
+[trigger] frame=459 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.247 local=(737.1,817.0) latency_ms=49.75
+[release] lane=lane_1 key=d
+[trigger] frame=470 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.301 local=(846.4,748.2) latency_ms=51.67
+[release] lane=lane_2 key=f
+[trigger] frame=476 lane=lane_4 key=k class=0 type=0 action=key_tap conf=0.052 local=(1091.9,795.4) latency_ms=50.86
+[heartbeat] frame=480 det=1 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=62.75 top=c1@(737.4,612.7) conf=0.063
+[trigger] frame=481 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.187 local=(735.8,727.4) latency_ms=52.66
+[release] lane=lane_1 key=d
+[trigger] frame=487 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.698 local=(848.6,736.1) latency_ms=49.15
+[release] lane=lane_2 key=f
+[trigger] frame=493 lane=lane_4 key=k class=0 type=0 action=key_tap conf=0.126 local=(1103.3,708.1) latency_ms=52.66
+[trigger] frame=493 lane=lane_1 key=d class=0 type=0 action=key_tap conf=0.096 local=(731.0,708.4) latency_ms=52.85
+[trigger] frame=510 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.803 local=(735.8,778.9) latency_ms=52.71
+[release] lane=lane_1 key=d
+[trigger] frame=522 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.067 local=(767.4,874.8) latency_ms=50.67
+[release] lane=lane_1 key=d
+[trigger] frame=532 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.755 local=(736.0,778.6) latency_ms=51.79
+[release] lane=lane_1 key=d
+[trigger] frame=537 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.056 local=(844.3,749.4) latency_ms=50.32
+[release] lane=lane_2 key=f
+[heartbeat] frame=540 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=65.59 top=none
+[trigger] frame=549 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.163 local=(738.6,882.9) latency_ms=46.98
+[release] lane=lane_1 key=d
+[trigger] frame=559 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.063 local=(845.9,786.8) latency_ms=55.02
+[latency-summary] count=20 avg_ms=53.57 max_ms=72.66
+[release] lane=lane_2 key=f
+[trigger] frame=564 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.439 local=(738.3,846.3) latency_ms=62.24
+[release] lane=lane_1 key=d
+[trigger] frame=581 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.139 local=(768.0,953.9) latency_ms=62.56
+[release] lane=lane_1 key=d
+[heartbeat] frame=600 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=62.88 top=none
+[trigger] frame=617 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.078 local=(847.0,767.2) latency_ms=51.03
+[release] lane=lane_2 key=f
+[trigger] frame=623 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.242 local=(737.8,818.0) latency_ms=50.00
+[release] lane=lane_1 key=d
+[trigger] frame=629 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.445 local=(1040.5,769.8) latency_ms=48.65
+[trigger] frame=630 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.144 local=(844.4,985.2) latency_ms=52.17
+[release] lane=lane_3 key=j
+[release] lane=lane_2 key=f
+[trigger] frame=640 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.734 local=(737.2,807.2) latency_ms=50.60
+[trigger] frame=640 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.097 local=(1064.2,704.9) latency_ms=50.84
+[release] lane=lane_1 key=d
+[release] lane=lane_3 key=j
+[trigger] frame=646 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.259 local=(845.7,820.2) latency_ms=49.82
+[trigger] frame=646 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.112 local=(1057.5,710.5) latency_ms=50.21
+[release] lane=lane_2 key=f
+[release] lane=lane_3 key=j
+[trigger] frame=651 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.375 local=(1064.7,701.0) latency_ms=68.01
+[trigger] frame=652 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.072 local=(733.8,947.1) latency_ms=64.68
+[release] lane=lane_3 key=j
+[release] lane=lane_1 key=d
+[trigger] frame=660 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.053 local=(741.7,741.2) latency_ms=47.40
+[heartbeat] frame=660 det=2 lane_candidates=1 candidates_after_cls=1 active_holds=1 infer_ms=47.57 top=c1@(1064.7,391.9) conf=0.195
+[release] lane=lane_1 key=d
+[trigger] frame=663 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.795 local=(738.5,849.3) latency_ms=49.82
+[release] lane=lane_1 key=d
+[trigger] frame=668 lane=lane_2 key=f class=0 type=0 action=key_tap conf=0.060 local=(912.3,742.7) latency_ms=48.82
+[trigger] frame=674 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.179 local=(847.2,835.2) latency_ms=51.69
+[release] lane=lane_2 key=f
+[trigger] frame=680 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.955 local=(745.1,734.2) latency_ms=57.20
+[release] lane=lane_1 key=d
+[trigger] frame=685 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.799 local=(761.0,702.0) latency_ms=47.39
+[release] lane=lane_1 key=d
+[trigger] frame=688 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.070 local=(733.6,964.9) latency_ms=54.14
+[release] lane=lane_1 key=d
+[trigger] frame=691 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.983 local=(744.9,755.0) latency_ms=51.79
+[latency-summary] count=40 avg_ms=53.51 max_ms=72.66
+[release] lane=lane_1 key=d
+[trigger] frame=696 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.970 local=(744.9,724.4) latency_ms=54.03
+[release] lane=lane_1 key=d
+[trigger] frame=702 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.789 local=(739.5,846.5) latency_ms=63.41
+[release] lane=lane_1 key=d
+[trigger] frame=707 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.307 local=(766.9,786.1) latency_ms=53.56
+[release] lane=lane_1 key=d
+[trigger] frame=712 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.203 local=(966.6,796.0) latency_ms=50.91
+[release] lane=lane_3 key=j
+[trigger] frame=716 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.104 local=(738.0,791.2) latency_ms=62.96
+[trigger] frame=717 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.574 local=(963.0,805.1) latency_ms=53.38
+[release] lane=lane_1 key=d
+[release] lane=lane_3 key=j
+[heartbeat] frame=720 det=1 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=56.27 top=c1@(1037.8,497.5) conf=0.190
+[trigger] frame=722 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.117 local=(968.4,813.0) latency_ms=62.88
+[release] lane=lane_3 key=j
+[trigger] frame=727 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.816 local=(963.1,743.2) latency_ms=67.91
+[trigger] frame=727 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.785 local=(737.7,851.6) latency_ms=68.10
+[release] lane=lane_3 key=j
+[release] lane=lane_1 key=d
+[trigger] frame=732 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.344 local=(848.7,792.0) latency_ms=64.66
+[release] lane=lane_2 key=f
+[trigger] frame=737 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.995 local=(741.8,762.6) latency_ms=57.20
+[trigger] frame=737 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.101 local=(965.5,759.0) latency_ms=57.54
+[trigger] frame=738 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.074 local=(952.2,898.7) latency_ms=64.09
+[release] lane=lane_1 key=d
+[release] lane=lane_3 key=j
+[release] lane=lane_2 key=f
+[trigger] frame=742 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.921 local=(940.0,812.8) latency_ms=61.95
+[release] lane=lane_2 key=f
+[trigger] frame=747 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.058 local=(964.0,742.5) latency_ms=52.48
+[release] lane=lane_3 key=j
+[trigger] frame=751 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.397 local=(764.3,736.8) latency_ms=64.13
+[release] lane=lane_1 key=d
+[trigger] frame=767 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.374 local=(837.7,785.0) latency_ms=71.81
+[trigger] frame=767 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.065 local=(828.9,778.4) latency_ms=71.97
+[release] lane=lane_2 key=f
+[release] lane=lane_1 key=d
+[trigger] frame=771 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.219 local=(737.2,728.0) latency_ms=66.92
+[release] lane=lane_1 key=d
+[trigger] frame=774 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.161 local=(737.5,927.7) latency_ms=63.62
+[latency-summary] count=60 avg_ms=56.23 max_ms=72.66
+[trigger] frame=774 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.053 local=(962.8,923.9) latency_ms=63.92
+[release] lane=lane_1 key=d
+[release] lane=lane_3 key=j
+[heartbeat] frame=780 det=1 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=71.37 top=c1@(1000.8,190.9) conf=0.078
+[trigger] frame=786 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.754 local=(819.2,772.6) latency_ms=68.71
+[release] lane=lane_1 key=d
+[trigger] frame=805 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.250 local=(1062.1,742.7) latency_ms=71.46
+[trigger] frame=805 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.160 local=(733.8,729.2) latency_ms=71.77
+[release] lane=lane_3 key=j
+[release] lane=lane_1 key=d
+[trigger] frame=810 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.152 local=(754.5,762.7) latency_ms=63.30
+[release] lane=lane_1 key=d
+[trigger] frame=815 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.173 local=(950.9,775.7) latency_ms=64.50
+[trigger] frame=815 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.129 local=(754.5,778.3) latency_ms=64.66
+[release] lane=lane_2 key=f
+[release] lane=lane_1 key=d
+[trigger] frame=824 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.156 local=(1059.6,739.7) latency_ms=63.53
+[trigger] frame=824 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.148 local=(733.9,726.9) latency_ms=63.79
+[release] lane=lane_3 key=j
+[release] lane=lane_1 key=d
+[trigger] frame=827 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.170 local=(734.5,945.9) latency_ms=73.64
+[release] lane=lane_1 key=d
+[heartbeat] frame=840 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=66.29 top=none
+[trigger] frame=843 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.073 local=(1046.9,720.8) latency_ms=63.51
+[trigger] frame=844 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.105 local=(832.8,775.1) latency_ms=83.90
+[release] lane=lane_3 key=j
+[release] lane=lane_1 key=d
+[trigger] frame=848 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.065 local=(750.0,757.4) latency_ms=72.39
+[release] lane=lane_1 key=d
+[trigger] frame=852 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.101 local=(945.1,713.8) latency_ms=58.66
+[trigger] frame=853 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.525 local=(960.5,774.6) latency_ms=68.65
+[release] lane=lane_2 key=f
+[trigger] frame=855 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.149 local=(944.5,940.0) latency_ms=63.72
+[release] lane=lane_3 key=j
+[release] lane=lane_2 key=f
+[trigger] frame=862 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.405 local=(739.6,746.0) latency_ms=61.11
+[release] lane=lane_1 key=d
+[trigger] frame=865 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.357 local=(736.3,957.4) latency_ms=64.01
+[trigger] frame=865 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.176 local=(1041.2,725.9) latency_ms=64.21
+[release] lane=lane_1 key=d
+[release] lane=lane_3 key=j
+[heartbeat] frame=900 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=60.02 top=none
+[heartbeat] frame=960 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=39.47 top=none
+[heartbeat] frame=1020 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=38.60 top=none
+[heartbeat] frame=1080 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=44.63 top=none
+[heartbeat] frame=1140 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=45.77 top=none
+[heartbeat] frame=1200 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=42.47 top=none
+[heartbeat] frame=1260 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=43.98 top=none
+[heartbeat] frame=1320 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=41.13 top=none
+[heartbeat] frame=1380 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=42.07 top=none
+[heartbeat] frame=1440 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=41.59 top=none
+[heartbeat] frame=1500 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=40.11 top=none
+[heartbeat] frame=1560 det=0 lane_candidates=0 candidates_after_cls=0 active_holds=0 infer_ms=52.45 top=none
+Traceback (most recent call last):
+  File "c:\Users\admin\Desktop\a123\mu\action.py", line 505, in <module>
+    main()
+  File "c:\Users\admin\Desktop\a123\mu\action.py", line 351, in main
+    frame = _capture_region(sct, region)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "c:\Users\admin\Desktop\a123\mu\action.py", line 215, in _capture_region
+    shot = sct.grab(region)
+           ^^^^^^^^^^^^^^^^
+  File "C:\Users\admin\.conda\envs\yolo\Lib\site-packages\mss\base.py", line 101, in grab
+    screenshot = self._grab_impl(monitor)
+                 ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Users\admin\.conda\envs\yolo\Lib\site-packages\mss\windows.py", line 240, in _grab_impl
+    gdi.BitBlt(memdc, 0, 0, width, height, srcdc, monitor["left"], monitor["top"], SRCCOPY | CAPTUREBLT)
+KeyboardInterrupt
+
+
+
+
+
+
+
+
+(base) PS C:\Users\admin\Desktop\a123\mu> & C:/Users/admin/.conda/envs/yolo/python.exe c:/Users/admin/Desktop/a123/mu/action.py
+capture_backend=mss
+capture_region={'left': 2560, 'top': 200, 'width': 1920, 'height': 1080}, fps=30.0, monitor_index=1
+keyboard_action_enabled=True
+Press 'q' or ESC to quit.
+[trigger] frame=280 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.147 local=(847.8,777.3) latency_ms=60.74
+[release] lane=lane_2 key=f
+[trigger] frame=299 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.083 local=(729.6,740.6) latency_ms=61.47
+[release] lane=lane_1 key=d
+[trigger] frame=302 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.077 local=(730.3,953.6) latency_ms=89.96
+[release] lane=lane_1 key=d
+[trigger] frame=305 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.174 local=(737.6,667.2) latency_ms=65.13
+[release] lane=lane_1 key=d
+[trigger] frame=318 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.471 local=(840.4,682.2) latency_ms=60.80
+[trigger] frame=320 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.100 local=(817.8,858.5) latency_ms=59.74
+[release] lane=lane_2 key=f
+[trigger] frame=321 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.762 local=(836.0,916.2) latency_ms=56.47
+[release] lane=lane_1 key=d
+[release] lane=lane_2 key=f
+[trigger] frame=325 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.310 local=(763.8,708.2) latency_ms=66.97
+[release] lane=lane_1 key=d
+[trigger] frame=337 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.062 local=(1045.5,619.6) latency_ms=64.39
+[trigger] frame=337 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.059 local=(828.7,635.9) latency_ms=64.53
+[trigger] frame=339 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.121 local=(839.7,764.3) latency_ms=56.47
+[release] lane=lane_3 key=j
+[release] lane=lane_1 key=d
+[trigger] frame=341 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.187 local=(822.8,915.2) latency_ms=53.54
+[release] lane=lane_2 key=f
+[release] lane=lane_1 key=d
+[trigger] frame=352 lane=lane_4 key=k class=1 type=1 action=key_hold(0.10s) conf=0.051 local=(1138.3,809.3) latency_ms=55.63
+[release] lane=lane_4 key=k
+[trigger] frame=359 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.083 local=(742.2,731.9) latency_ms=54.16
+[release] lane=lane_1 key=d
+[trigger] frame=383 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.144 local=(847.4,972.5) latency_ms=60.26
+[release] lane=lane_2 key=f
+[trigger] frame=386 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.808 local=(850.2,720.5) latency_ms=54.08
+[release] lane=lane_2 key=f
+[trigger] frame=394 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.194 local=(828.6,647.5) latency_ms=66.35
+[trigger] frame=395 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.499 local=(841.4,771.8) latency_ms=67.86
+[release] lane=lane_1 key=d
+[release] lane=lane_2 key=f
+[trigger] frame=400 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.272 local=(839.5,785.7) latency_ms=65.81
+[release] lane=lane_2 key=f
+[trigger] frame=405 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.462 local=(816.6,722.8) latency_ms=67.07
+[latency-summary] count=20 avg_ms=62.57 max_ms=89.96
+[trigger] frame=406 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.363 local=(838.6,887.2) latency_ms=69.36
+[release] lane=lane_1 key=d
+[release] lane=lane_2 key=f
+[trigger] frame=414 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.789 local=(849.1,671.1) latency_ms=65.71
+[release] lane=lane_2 key=f
+[trigger] frame=417 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.075 local=(944.7,722.4) latency_ms=52.13
+[release] lane=lane_2 key=f
+[trigger] frame=435 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.135 local=(847.3,710.6) latency_ms=50.42
+[release] lane=lane_2 key=f
+[trigger] frame=438 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.469 local=(741.9,700.1) latency_ms=63.08
+[release] lane=lane_1 key=d
+[trigger] frame=442 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.050 local=(732.2,962.9) latency_ms=49.73
+[release] lane=lane_1 key=d
+[trigger] frame=445 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.280 local=(748.3,766.4) latency_ms=53.07
+[release] lane=lane_1 key=d
+[trigger] frame=450 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.052 local=(746.7,771.2) latency_ms=50.52
+[release] lane=lane_1 key=d
+[trigger] frame=456 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.202 local=(1048.5,960.3) latency_ms=49.71
+[trigger] frame=457 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.121 local=(845.7,710.7) latency_ms=55.74
+[release] lane=lane_3 key=j
+[release] lane=lane_2 key=f
+[trigger] frame=460 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.521 local=(742.0,705.4) latency_ms=60.71
+[release] lane=lane_1 key=d
+[trigger] frame=463 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.107 local=(737.8,905.5) latency_ms=50.91
+[trigger] frame=464 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.071 local=(1051.8,911.3) latency_ms=58.25
+[release] lane=lane_1 key=d
+[release] lane=lane_3 key=j
+[trigger] frame=469 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.078 local=(845.9,884.7) latency_ms=67.58
+[release] lane=lane_2 key=f
+[trigger] frame=472 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.144 local=(735.9,618.2) latency_ms=66.82
+[release] lane=lane_1 key=d
+[trigger] frame=477 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.891 local=(736.7,630.6) latency_ms=66.35
+[trigger] frame=478 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.289 local=(847.6,663.9) latency_ms=62.64
+[release] lane=lane_1 key=d
+[trigger] frame=480 lane=lane_3 key=j class=1 type=1 action=key_hold(0.10s) conf=0.193 local=(964.7,815.1) latency_ms=68.41
+[release] lane=lane_2 key=f
+[trigger] frame=481 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.054 local=(737.1,728.5) latency_ms=67.21
+[trigger] frame=482 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.098 local=(846.7,640.4) latency_ms=63.81
+[latency-summary] count=40 avg_ms=61.09 max_ms=89.96
+[release] lane=lane_3 key=j
+[release] lane=lane_1 key=d
+[release] lane=lane_2 key=f
+[trigger] frame=490 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.095 local=(737.0,713.1) latency_ms=72.58
+[trigger] frame=492 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.050 local=(845.0,656.1) latency_ms=54.11
+[release] lane=lane_1 key=d
+[release] lane=lane_2 key=f
+[trigger] frame=504 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.262 local=(769.4,951.7) latency_ms=54.81
+[release] lane=lane_1 key=d
+[trigger] frame=513 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.148 local=(737.7,854.8) latency_ms=64.39
+[release] lane=lane_1 key=d
+[trigger] frame=518 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.258 local=(840.6,743.3) latency_ms=65.70
+[trigger] frame=519 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.782 local=(737.0,778.1) latency_ms=66.95
+[release] lane=lane_2 key=f
+[release] lane=lane_1 key=d
+[trigger] frame=531 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.108 local=(764.9,816.3) latency_ms=62.76
+[release] lane=lane_1 key=d
+[trigger] frame=536 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.063 local=(738.4,862.2) latency_ms=64.32
+[trigger] frame=538 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.070 local=(845.2,688.6) latency_ms=69.59
+[release] lane=lane_1 key=d
+[release] lane=lane_2 key=f
+[trigger] frame=547 lane=lane_1 key=d class=1 type=1 action=key_hold(0.10s) conf=0.090 local=(738.5,770.4) latency_ms=59.87
+[trigger] frame=549 lane=lane_2 key=f class=1 type=1 action=key_hold(0.10s) conf=0.267 local=(846.0,697.0) latency_ms=73.81
+[release] lane=lane_1 key=d
+[release] lane=lane_2 key=f
