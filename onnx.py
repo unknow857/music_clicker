@@ -9,8 +9,8 @@ import numpy as np
 import onnxruntime as ort
 
 
-def _build_session(model_path: str, intra_op_threads: int) -> ort.InferenceSession:
-    # 统一创建 ONNX Runtime 会话，固定为 CPU 推理并限制线程，避免延迟抖动。
+def _build_session(model_path: str, intra_op_threads: int, device: str) -> ort.InferenceSession:
+    # ͳһ���� ONNX Runtime �Ự��֧�� cuda/cpu/auto �����豸���ԡ�
     so = ort.SessionOptions()
     so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     so.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
@@ -23,9 +23,8 @@ def _build_session(model_path: str, intra_op_threads: int) -> ort.InferenceSessi
         providers=["CPUExecutionProvider"],
     )
 
-
 def _pick_default_image() -> Optional[str]:
-    # 未显式传入图片时，按候选路径顺序自动挑选一张用于快速测试。
+    # δ��ʽ����ͼƬʱ������ѡ·��˳���Զ���ѡһ�����ڿ��ٲ��ԡ�
     fixed_candidates = [
         "yolo/predict/images/frame_000064.jpg",
         "yolo/runs/val/predict/bus.jpg",
@@ -49,7 +48,7 @@ def _pick_default_image() -> Optional[str]:
 
 
 class FastONNXDetector:
-    """CPU low-latency detector for Ultralytics-exported ONNX models."""
+    """Low-latency detector for Ultralytics-exported ONNX models."""
 
     def __init__(
         self,
@@ -61,11 +60,12 @@ class FastONNXDetector:
         pre_nms_topk: int = 300,
         max_det: int = 100,
         nms_mode: str = "auto",
+        device: str = "cuda",
     ) -> None:
         # nms_mode:
-        # auto: 原始输出走 NMS，端到端 6 列输出按分数截断
-        # on:   强制做 NMS
-        # off:  不做 NMS，仅按分数取 TopK
+        # auto: ԭʼ������ NMS���˵��� 6 �������������ض�
+        # on:   ǿ���� NMS
+        # off:  ���� NMS����������ȡ TopK
         if nms_mode not in {"auto", "on", "off"}:
             raise ValueError("nms_mode must be one of: auto, on, off")
 
@@ -76,7 +76,9 @@ class FastONNXDetector:
         self.max_det = max_det
         self.nms_mode = nms_mode
 
-        self.session = _build_session(model_path, intra_op_threads)
+        self.device = device.lower().strip()
+        self.session = _build_session(model_path, intra_op_threads, self.device)
+        self.providers = self.session.get_providers()
         self.input_name = self.session.get_inputs()[0].name
         self.output_name = self.session.get_outputs()[0].name
 
@@ -88,7 +90,7 @@ class FastONNXDetector:
         self._warmup(warmup_runs)
 
     def _warmup(self, warmup_runs: int) -> None:
-        # 预热可减少首帧冷启动开销，让实时场景更稳定。
+        # Ԥ�ȿɼ�����֡��������������ʵʱ�������ȶ���
         if warmup_runs <= 0:
             return
         dummy = np.zeros((1, 3, self.input_h, self.input_w), dtype=np.float32)
@@ -97,7 +99,7 @@ class FastONNXDetector:
 
     @staticmethod
     def _letterbox(image: np.ndarray, new_shape: Tuple[int, int], color: Tuple[int, int, int] = (114, 114, 114)) -> Tuple[np.ndarray, float, int, int]:
-        # 与 Ultralytics 一致的等比例缩放 + 填边，保留目标形状比例。
+        # �� Ultralytics һ�µĵȱ������� + ���ߣ�����Ŀ����״������
         h0, w0 = image.shape[:2]
         new_h, new_w = int(new_shape[0]), int(new_shape[1])
 
@@ -122,10 +124,10 @@ class FastONNXDetector:
         return image, r, left, top
 
     def _preprocess(self, image_bgr: np.ndarray) -> Tuple[np.ndarray, float, int, int, int, int]:
-        # 预处理输出:
+        # Ԥ��������:
         # input_tensor: NCHW float32
-        # gain/pad_x/pad_y: 反变换回原图坐标所需参数
-        # w0/h0: 原图尺寸
+        # gain/pad_x/pad_y: ���任��ԭͼ������������
+        # w0/h0: ԭͼ�ߴ�
         h0, w0 = image_bgr.shape[:2]
         letterboxed, gain, pad_x, pad_y = self._letterbox(image_bgr, (self.input_h, self.input_w))
 
@@ -136,7 +138,7 @@ class FastONNXDetector:
 
     @staticmethod
     def _clip_boxes(boxes_xyxy: np.ndarray, image_w: int, image_h: int) -> None:
-        # 将坐标裁剪到图像范围，避免越界框影响后续逻辑。
+        # �������ü���ͼ����Χ������Խ����Ӱ�������߼���
         boxes_xyxy[:, 0] = np.clip(boxes_xyxy[:, 0], 0, image_w)
         boxes_xyxy[:, 1] = np.clip(boxes_xyxy[:, 1], 0, image_h)
         boxes_xyxy[:, 2] = np.clip(boxes_xyxy[:, 2], 0, image_w)
@@ -144,7 +146,7 @@ class FastONNXDetector:
 
     @staticmethod
     def _nms(boxes: np.ndarray, scores: np.ndarray, iou_thres: float, max_det: int) -> np.ndarray:
-        # 纯 numpy NMS，按分数从高到低保留并抑制高 IoU 重叠框。
+        # �� numpy NMS���������Ӹߵ��ͱ��������Ƹ� IoU �ص�����
         if boxes.size == 0:
             return np.empty((0,), dtype=np.int64)
 
@@ -181,7 +183,7 @@ class FastONNXDetector:
 
     @staticmethod
     def _top_indices(scores: np.ndarray, max_det: int) -> np.ndarray:
-        # 不做 NMS 时的简单 TopK 选择。
+        # ���� NMS ʱ�ļ��� TopK ѡ����
         if scores.size == 0:
             return np.empty((0,), dtype=np.int64)
         order = scores.argsort()[::-1]
@@ -189,7 +191,7 @@ class FastONNXDetector:
 
     @staticmethod
     def _is_end2end_six_columns(pred: np.ndarray) -> bool:
-        # 粗略判断是否为端到端输出格式 [x1,y1,x2,y2,conf,cls]。
+        # �����ж��Ƿ�Ϊ�˵���������ʽ [x1,y1,x2,y2,conf,cls]��
         if pred.ndim != 2 or pred.shape[1] != 6 or pred.shape[0] == 0:
             return False
 
@@ -213,9 +215,9 @@ class FastONNXDetector:
         image_w: int,
         image_h: int,
     ) -> List[Dict[str, float]]:
-        # 统一解码两类输出:
-        # 1) 端到端 6 列格式
-        # 2) 原始 YOLO 头输出（需解码 xywh + 分类 + NMS）
+        # ͳһ������������:
+        # 1) �˵��� 6 �и�ʽ
+        # 2) ԭʼ YOLO ͷ������������ xywh + ���� + NMS��
         pred = raw_output
         if pred.ndim == 3:
             pred = pred[0]
@@ -295,7 +297,7 @@ class FastONNXDetector:
                 keep = self._nms(boxes_xyxy, scores, self.iou_thres, self.max_det)
 
         results: List[Dict[str, float]] = []
-        # 输出同时保留 bbox 和 center，便于不同业务复用。
+        # ����ͬʱ���� bbox �� center�����ڲ�ͬҵ�����á�
         for i in keep:
             bx1, by1, bx2, by2 = boxes_xyxy[i]
             cx = (bx1 + bx2) * 0.5
@@ -315,25 +317,26 @@ class FastONNXDetector:
         return results
 
     def detect(self, image_bgr: np.ndarray) -> List[Dict[str, float]]:
-        # 完整推理入口：预处理 -> session.run -> 解码。
+        # �����������ڣ�Ԥ���� -> session.run -> ���롣
         inp, gain, pad_x, pad_y, image_w, image_h = self._preprocess(image_bgr)
         output = self.session.run([self.output_name], {self.input_name: inp})[0]
         return self._decode(output, gain, pad_x, pad_y, image_w, image_h)
 
     def detect_centers(self, image_bgr: np.ndarray) -> List[Tuple[float, float]]:
-        # 轻量接口：仅返回中心点坐标。
+        # �����ӿڣ����������ĵ����ꡣ
         detections = self.detect(image_bgr)
         return [(d["center_x"], d["center_y"]) for d in detections]
 
 
 def main() -> None:
-    # 命令行快速测试入口。
-    parser = argparse.ArgumentParser(description="CPU ONNX low-latency inference for center points.")
+    # �����п��ٲ������ڡ�
+    parser = argparse.ArgumentParser(description="ONNX low-latency inference for center points.")
     parser.add_argument("--model", default="yolo/best.onnx", help="ONNX model path")
     parser.add_argument("--image", default=None, help="Input image path. If omitted, script auto-picks one image.")
     parser.add_argument("--conf", type=float, default=0.05, help="Confidence threshold")
     parser.add_argument("--iou", type=float, default=0.45, help="NMS IoU threshold")
     parser.add_argument("--nms", choices=["auto", "on", "off"], default="auto", help="NMS mode")
+    parser.add_argument("--device", choices=["cuda", "cpu", "auto"], default="cuda", help="Inference device")
     parser.add_argument(
         "--threads",
         type=int,
@@ -356,6 +359,7 @@ def main() -> None:
         iou_thres=args.iou,
         intra_op_threads=args.threads,
         nms_mode=args.nms,
+        device=args.device,
     )
 
     t0 = time.perf_counter()
@@ -363,6 +367,7 @@ def main() -> None:
     latency_ms = (time.perf_counter() - t0) * 1000.0
 
     print(f"image={image_path}")
+    print(f"device={detector.device} providers={detector.providers}")
     print(f"latency_ms={latency_ms:.2f}")
     print("centers_xy=", centers)
 

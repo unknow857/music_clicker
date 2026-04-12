@@ -7,7 +7,7 @@ import sys
 import time
 from ctypes import wintypes
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
 import cv2
 import numpy as np
@@ -21,7 +21,7 @@ import numpy as np
 MODEL_PATH = "yolo/best.onnx"
 CONF_THRES = 0.05   # 模型置信度阈值，过高可能漏检，过低可能误触发。
 NMS_MODE = "off"  # auto | on | off
-THREADS = 8
+THREADS = 8#推理线程数，建议根据 CPU 核心数调整，过高可能反而降低性能。
 IOU_THRES = 0.5    # NMS 的 IoU 阈值，仅在 NMS_MODE=auto/on 时生效。
 # Screen capture
 # mss monitor index: 1=primary, 0=all-monitor virtual desktop
@@ -35,7 +35,7 @@ CAP_HEIGHT = None
 # Judge by position
 # Use trigger line on local Y (relative to capture region).
 # 短按按中心点判定；长条起按按框下边缘判定，持有后按框与触发区重叠判定。
-TRIGGER_Y_MIN = 700
+TRIGGER_Y_MIN = 690
 TRIGGER_Y_MAX = 930
 
 # Lane ranges on local X (relative to capture region).
@@ -59,7 +59,7 @@ CLASS_TO_ACTION_TYPE = {
 # Keyboard action behavior
 # 这一组参数决定“触发后如何按键”，包括短按、长按、冷却和发送方式。
 ENABLE_KEYBOARD_ACTION = True  # 建议先设为 False 验证，确认后再改 True。
-LONG_PRESS_DURATION_SEC = 0.09   # 长按持续时间（秒），检测到同 lane 目标时会续期。
+LONG_PRESS_DURATION_SEC = 0.03   # 长按保活窗口（秒），仅用于丢帧容错；确认离开判定区会立刻抬起。
 TRIGGER_COOLDOWN_SEC = 0.01 # 同一 lane 触发冷却时间（秒）。
 INPUT_MODE = "scancode"  # scancode | vk，游戏场景建议 scancode。
 TAP_DURATION_SEC = 0.01  # 点按时按下持续时间（秒），防止按下/抬起过快丢失。
@@ -282,7 +282,7 @@ def _lane_for_x(x_local: float) -> Optional[Dict[str, object]]:
 
 
 def _is_y_in_trigger_band(y_local: float) -> bool:
-    return TRIGGER_Y_MIN <= y_local <= TRIGGER_Y_MAX
+    return y_local <= TRIGGER_Y_MAX
 
 
 def _long_note_trigger_y(y1_local: float, y2_local: float, hold_active: bool) -> Tuple[bool, float]:
@@ -290,8 +290,9 @@ def _long_note_trigger_y(y1_local: float, y2_local: float, hold_active: bool) ->
     # 长条持有：只要框仍与判定区有重叠就续期，直到尾部离开判定区。
     y_top = min(y1_local, y2_local)
     y_bottom = max(y1_local, y2_local)
-    if hold_active:
-        return (y_bottom >= TRIGGER_Y_MIN and y_top <= TRIGGER_Y_MAX), y_bottom
+    if hold_active:#如果已经在长按状态了，那么就用框上边缘离开判定区来触发，避免长条过长时中心点偏离导致漏触发
+        return (y_top <= TRIGGER_Y_MIN), y_bottom
+    #如果还没有长按，那么就用框下边缘进入判定区来触发，避免长条过长时中心点偏离导致漏触发
     return _is_y_in_trigger_band(y_bottom), y_bottom
 
 
@@ -301,23 +302,26 @@ def _is_vk_pressed(vk_code: int) -> bool:
 
 def _send_key_event(key_name: str, key_up: bool) -> bool:
     # 统一封装按键按下/抬起，按 INPUT_MODE 选择发送方式。
-    vk = KEY_TO_VK.get(key_name.lower())
+    vk = KEY_TO_VK.get(key_name.lower())#根据按键名获取对应的虚拟键码，如果按键名不在 KEY_TO_VK 中，则返回 None。
     if vk is None:
         return False
-
     flags = KEYEVENTF_KEYUP if key_up else 0
-    w_vk = int(vk)
-    w_scan = 0
+    #根据 key_up 参数决定是按下还是抬起事件，KEYEVENTF_KEYUP 表示抬起事件，如果 key_up 为 True，则 flags 设置为 KEYEVENTF_KEYUP，否则为 0。
+    w_vk = int(vk)#w_vk 是虚拟键码，默认为 vk 的值。
+    w_scan = 0#w_scan 是扫描码，默认为 0。扫描码是物理按键的编码，有些游戏可能需要使用扫描码来正确识别按键。
 
     if INPUT_MODE == "scancode":
         scan = int(MapVirtualKeyW(int(vk), MAPVK_VK_TO_VSC))
+        #如果 INPUT_MODE 是 "scancode"，则需要将虚拟键码转换为扫描码。MapVirtualKeyW 函数用于这个转换，参数 MAPVK_VK_TO_VSC 表示从虚拟键码转换到扫描码。
         if scan == 0:
+            # 如果转换失败，scan 会是 0，这时无法发送按键事件。打印日志并返回 False。
             if PRINT_KEY_IO_LOG:
                 print(f"[keyio] key={key_name} event={'up' if key_up else 'down'} mode={INPUT_MODE} send_ok=False reason=no_scancode")
             return False
         flags |= KEYEVENTF_SCANCODE
         w_vk = 0
         w_scan = scan
+
     elif INPUT_MODE != "vk":
         raise ValueError("INPUT_MODE must be one of: scancode, vk")
 
@@ -427,9 +431,12 @@ def main() -> None:
     show_window = SHOW_WINDOW
 
     # lane_name -> last trigger timestamp
-    last_trigger_ts: Dict[str, float] = {}
+    last_trigger_ts: Dict[str, float] = {}#记录每条 lane 上次触发的时间戳，用于实现触发冷却，避免同一 lane 的目标在短时间内重复触发。
     # lane_name -> (release_at, key_name)
     active_holds: Dict[str, Tuple[float, str]] = {}
+    #记录当前正在长按的 lane，以及对应的释放时间和按键名。当检测到长条目标进入触发区时，会在 active_holds 里记录这个 lane 的释放时间（当前时间 + 长按持续时间）。
+    # 在主循环中会定期检查 active_holds，释放那些已经过了释放时间的按键。同时，如果同一 lane 持续检测到目标进入触发区，
+    # 会刷新这个 lane 在 active_holds 里的释放时间，确保按键持续被按住，直到目标离开触发区。
 
     latency_count = 0
     latency_sum = 0.0
@@ -480,17 +487,21 @@ def main() -> None:
                 frame = _capture_region(sct, region)
                 detections = detector.detect(frame)
 
-                # 同一帧每条 lane 只保留置信度最高的目标。
+                # 同一帧每条 lane 只保留最接近触发区的目标。
                 # 这样可以减少同位置多个框导致的重复触发。
                 lane_best: Dict[str, Dict[str, object]] = {}
+                held_long_in_trigger: Set[str] = set()
+                held_long_out_trigger: Set[str] = set()
+                #用于记录每条 lane 最佳的那个目标信息，包括位置、置信度、类别和动作类型等。
 
-                for det in detections:
+                for det in detections:  
+                    #把检测到的所有目标挨个处理，判断是否进入触发区，以及对应的 lane 和动作类型。
                     lx = float(det["center_x"])
                     ly_center = float(det["center_y"])
                     conf = float(det["confidence"])
                     cls_id = int(det["class_id"])
 
-                    lane = _lane_for_x(lx)
+                    lane = _lane_for_x(lx)#判断一个目标属于那个lane
                     if lane is None:
                         continue
                     lane_name = str(lane["name"])
@@ -499,30 +510,66 @@ def main() -> None:
                     if action_type not in (0, 1):
                         continue
 
-                    in_trigger = False
+                    in_trigger = False#用来判断这个目标是否进入了触发区，默认先设为 False
                     judge_y = ly_center
                     if action_type == 1:
+                        #如果目标为长条，则优先使用框下边缘进行判定，避免长条过长时中心点偏离导致漏触发
+                        # 同时长条持有期间只要框与判定区有重叠就续期，直到尾部离开判定区。
                         y1_local = float(det.get("y1", ly_center))
                         y2_local = float(det.get("y2", ly_center))
                         hold_active = lane_name in active_holds
                         in_trigger, judge_y = _long_note_trigger_y(y1_local, y2_local, hold_active)
+                        if hold_active:
+                            if in_trigger:
+                                held_long_in_trigger.add(lane_name)#如果已经在长按状态了，那么就用框上边缘离开判定区来触发，避免长条过长时中心点偏离导致漏触发
+                            else:
+                                held_long_out_trigger.add(lane_name)
                     else:
                         in_trigger = _is_y_in_trigger_band(ly_center)
 
-                    if not in_trigger:
+                    if not in_trigger:#如果目标没有进入触发区，就不考虑这个目标了，
                         continue
 
                     prev = lane_best.get(lane_name)
-                    if prev is None or conf > float(prev["confidence"]):
-                        # 仅保留当前 lane 中最可能命中的候选。
+                    #对于同一 lane 的多个目标，只保留那个“更接近触发区”的，避免重复触发。
+                    # 这里用 judge_y 来比较哪个目标更接近触发区。
+                    if prev is None or judge_y > float(prev["ly"]):
+                        #如果当前目标更接近触发区（judge_y 更大），
+                        # 就更新 lane_best 里这个 lane 的信息，记录这个目标的相关数据。
                         lane_best[lane_name] = {
                             "lane": lane,
                             "lx": lx,
-                            "ly": judge_y,
+                            "ly": judge_y,  # 记录用于比较的 Y 坐标
                             "confidence": conf,
                             "class_id": cls_id,
                             "action_type": int(action_type),
                         }
+
+                hold_now_t = time.perf_counter()
+                for lane_name, (prev_release_at, key_name) in list(active_holds.items()):
+                    if lane_name in held_long_out_trigger:
+                        if ENABLE_KEYBOARD_ACTION:
+                            _key_up(key_name)
+                        del active_holds[lane_name]
+                        if PRINT_TRIGGER_LOG:
+                            print(
+                                f"[release-immediate] frame={frame_id} lane={lane_name} key={key_name} "
+                                "reason=left_trigger_range"
+                            )
+                        continue
+
+                    if lane_name in held_long_in_trigger:
+                        #如果同一 lane 持续检测到目标进入触发区，那么就刷新这个 lane 在 active_holds 里的释放时间，确保按键持续被按住，直到目标离开触发区。
+                        new_release_at = max(prev_release_at, hold_now_t + LONG_PRESS_DURATION_SEC)
+                        active_holds[lane_name] = (new_release_at, key_name)
+                        if PRINT_TRIGGER_LOG and PRINT_HOLD_REFRESH_LOG:
+                            print(
+                                f"[hold-refresh] frame={frame_id} lane={lane_name} key={key_name} "
+                                f"new_release_in={new_release_at - hold_now_t:.3f}s"
+                            )
+                        
+
+                    
 
                 centers_local: List[Tuple[float, float]] = []
 
@@ -541,39 +588,30 @@ def main() -> None:
 
                     now_t = time.perf_counter()
 
-                    hold_state = active_holds.get(lane_name)
-                    if hold_state is not None:
-                        # 长按期间不重复触发新动作，避免抖动和重复按键。
-                        # 仅在持续检测到该目标时刷新释放时间。
-                        if action_type == 1:
-                            prev_release_at, _ = hold_state
-                            new_release_at = max(prev_release_at, now_t + LONG_PRESS_DURATION_SEC)
-                            active_holds[lane_name] = (new_release_at, key_name)
-                            if PRINT_TRIGGER_LOG and PRINT_HOLD_REFRESH_LOG:
-                                print(
-                                    f"[hold-refresh] frame={frame_id} lane={lane_name} key={key_name} "
-                                    f"new_release_in={new_release_at - now_t:.3f}s conf={conf:.3f}"
-                                )
+                    if lane_name in active_holds:
+                        # 已处于长按持有，续期/立即释放已在检测阶段处理。
                         continue
 
-                    last_t = last_trigger_ts.get(lane_name, 0.0)
+                    last_t = last_trigger_ts.get(lane_name, 0.0)#检查同一 lane 的上次触发时间，确保满足冷却时间要求，避免同一 lane 的目标在短时间内重复触发。
                     if now_t - last_t < TRIGGER_COOLDOWN_SEC:
                         # 冷却期内跳过，避免同一目标连续触发。
                         continue
 
                     # Action trigger: 0=tap key, 1=long press key
                     send_ok = True
-                    if action_type == 0:
+                    if action_type == 0:#如果动作类型是 0（点按），直接发送一个按键事件（按下 + 极短保持 + 抬起）。
                         if ENABLE_KEYBOARD_ACTION:
                             send_ok = _key_tap(key_name)
                         action_desc = "key_tap"
-                    else:
+                    else:#如果动作类型是 1（长按），则发送一个按键按下事件，并在 active_holds 里记录这个 lane 的释放时间（当前时间 + 长按持续时间）。
+                        #长按期间不重复触发新动作，避免抖动和重复按键。仅在持续检测到该目标时刷新释放时间，确保按键持续被按住，直到目标离开触发区。
                         if ENABLE_KEYBOARD_ACTION:
                             send_ok = _key_down(key_name)
                         active_holds[lane_name] = (now_t + LONG_PRESS_DURATION_SEC, key_name)
+                        #在 active_holds 里记录这个 lane 的释放时间（当前时间 + 长按持续时间），以便后续检查和释放。
                         action_desc = f"key_hold({LONG_PRESS_DURATION_SEC:.2f}s)"
 
-                    last_trigger_ts[lane_name] = now_t
+                    last_trigger_ts[lane_name] = now_t#记录这个 lane 的最新触发时间戳，用于实现触发冷却，避免同一 lane 的目标在短时间内重复触发。
 
                     latency_ms = None
                     if ENABLE_DECISION_LATENCY:

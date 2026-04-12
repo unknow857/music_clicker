@@ -13,25 +13,26 @@ TRAIN_IMGSZ = (TRAIN_HEIGHT, TRAIN_WIDTH)
 os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
 
 
-def train():
+def train():#训练模型
     model = YOLO("yolo26n.yaml").load("yolo26n.pt")
     model.train(
         data="dataset.yaml",
-        epochs=100,
+        epochs=150,
         imgsz=TRAIN_IMGSZ,
         batch=0.8,
         dropout=0.5,
-        translate=0.0,
-        flipud=0.0,
-        degrees=0.0,
-        scale=0.0,
-        fliplr=0.0,
-        mosaic=0.0,
-        erasing=0.0,
+        translate=0.0,#平移
+        flipud=0.0, #上下翻转
+        degrees=0.0,#旋转
+        scale=0.0,#缩放
+        fliplr=0.5,#左右翻转
+        shear=0.0,#错切
+        mosaic=0.0,#马赛克
+        erasing=0.0,#随机擦除
     )
 
 
-def predict():
+def predict():#使用训练好的模型进行预测
     model = YOLO(r"C:\Users\admin\Desktop\a123\mu\yolo\best.pt")
     model.predict(
         source=r"C:\Users\admin\Desktop\a123\mu\yolo\predict\images",
@@ -42,7 +43,7 @@ def predict():
     )
 
 
-def export():
+def export():#导出模型为ONNX格式
     model = YOLO(r"C:\Users\admin\Desktop\a123\mu\yolo\best.pt")
     model.export(
         format="onnx",
