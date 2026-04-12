@@ -12,10 +12,10 @@ if str(ROOT) not in sys.path:
 from onnx import FastONNXDetector
 
 
-INPUT_DIR = ROOT / "yolo" / "predict" / "images"
-OUTPUT_DIR = ROOT / "test" / "detect"
+INPUT_DIR = Path(r"D:\pythonproject\data\predect")
+OUTPUT_DIR = Path(r"D:\pythonproject\data\runs\predict")
 MODEL_PATH = ROOT / "yolo" / "best.onnx"
-SAVE_LETTERBOX_PREVIEW = False
+SAVE_CROP_PREVIEW = False
 CONF_THRES = 0.25
 IOU_THRES = 0.45
 
@@ -47,28 +47,34 @@ def _draw_detections(image, detections):
     return annotated
 
 
-def _save_letterbox_preview(detector: FastONNXDetector, image, output_path: Path) -> None:
-    # Keep test visualization aligned with detector preprocess (YOLO-style letterbox).
-    letterboxed, _, _, _ = detector._letterbox(image, (detector.input_h, detector.input_w))
-    preview_path = output_path.with_name(f"{output_path.stem}_letterbox{output_path.suffix}")
-    ok = cv2.imwrite(str(preview_path), letterboxed)
-    if not ok:
-        raise RuntimeError(f"Failed to write letterbox preview image: {preview_path}")
-
-
-def _validate_model_input_aspect(detector: FastONNXDetector, image) -> None:
+def _crop_to_aspect_ratio(image, target_width: int, target_height: int):
     image_h, image_w = image.shape[:2]
-    model_h, model_w = detector.input_h, detector.input_w
-    image_landscape = image_w >= image_h
-    model_landscape = model_w >= model_h
+    target_ratio = target_width / target_height
+    image_ratio = image_w / image_h
 
-    if image_landscape != model_landscape:
-        raise RuntimeError(
-            "ONNX input shape does not match image orientation: "
-            f"model={model_h}x{model_w}, image={image_h}x{image_w}. "
-            "This is usually caused by exporting with swapped imgsz order. "
-            "Re-export with imgsz=(height, width), e.g. (270, 480)."
-        )
+    if abs(image_ratio - target_ratio) < 1e-6:
+        return image
+
+    if image_ratio > target_ratio:
+        crop_w = int(round(image_h * target_ratio))
+        crop_w = max(1, min(crop_w, image_w))
+        left = (image_w - crop_w) // 2
+        right = left + crop_w
+        return image[:, left:right]
+
+    crop_h = int(round(image_w / target_ratio))
+    crop_h = max(1, min(crop_h, image_h))
+    top = (image_h - crop_h) // 2
+    bottom = top + crop_h
+    return image[top:bottom, :]
+
+
+def _save_crop_preview(detector: FastONNXDetector, image, output_path: Path) -> None:
+    cropped = _crop_to_aspect_ratio(image, detector.input_w, detector.input_h)
+    preview_path = output_path.with_name(f"{output_path.stem}_crop{output_path.suffix}")
+    ok = cv2.imwrite(str(preview_path), cropped)
+    if not ok:
+        raise RuntimeError(f"Failed to write crop preview image: {preview_path}")
 
 
 def main() -> None:
@@ -94,18 +100,26 @@ def main() -> None:
             print(f"skip unreadable image: {image_path}")
             continue
 
+        cropped = _crop_to_aspect_ratio(image, detector.input_w, detector.input_h)
         if total == 0:
-            _validate_model_input_aspect(detector, image)
+            cropped_h, cropped_w = cropped.shape[:2]
+            expected_ratio = detector.input_w / detector.input_h
+            actual_ratio = cropped_w / cropped_h
+            if abs(actual_ratio - expected_ratio) > 1e-3:
+                raise RuntimeError(
+                    "Cropped image still does not match ONNX input aspect ratio: "
+                    f"expected={detector.input_h}x{detector.input_w}, cropped={cropped_h}x{cropped_w}"
+                )
 
-        detections = detector.detect(image)
-        annotated = _draw_detections(image, detections)
+        detections = detector.detect(cropped)
+        annotated = _draw_detections(cropped, detections)
 
         output_path = OUTPUT_DIR / image_path.name
         ok = cv2.imwrite(str(output_path), annotated)
         if not ok:
             raise RuntimeError(f"Failed to write image: {output_path}")
-        if SAVE_LETTERBOX_PREVIEW:
-            _save_letterbox_preview(detector, image, output_path)
+        if SAVE_CROP_PREVIEW:
+            _save_crop_preview(detector, image, output_path)
 
         total += 1
         print(f"saved {output_path.name} detections={len(detections)}")

@@ -2,10 +2,10 @@ import os
 
 from ultralytics import YOLO
 
-IMG_WIDTH = 1920
+IMG_WIDTH = 550
 IMG_HEIGHT = 1080
-TRAIN_WIDTH = 480
-TRAIN_HEIGHT = 270
+TRAIN_WIDTH = 110
+TRAIN_HEIGHT = 216
 
 # Ultralytics expects imgsz as (height, width), not (width, height).
 TRAIN_IMGSZ = (TRAIN_HEIGHT, TRAIN_WIDTH)
@@ -33,18 +33,19 @@ def train():#训练模型
 
 
 def predict():#使用训练好的模型进行预测
-    model = YOLO(r"C:\Users\admin\Desktop\a123\mu\yolo\best.pt")
+    model = YOLO("yolo/best.pt")
     model.predict(
-        source=r"C:\Users\admin\Desktop\a123\mu\yolo\predict\images",
+        source=r"D:\pythonproject\data\predect",
         imgsz=TRAIN_IMGSZ,
         conf=0.25,
         iou=0.45,
         save=True,
+        
     )
 
 
 def export():#导出模型为ONNX格式
-    model = YOLO(r"C:\Users\admin\Desktop\a123\mu\yolo\best.pt")
+    model = YOLO("yolo/best.pt")
     model.export(
         format="onnx",
         imgsz=TRAIN_IMGSZ,
@@ -54,4 +55,4 @@ def export():#导出模型为ONNX格式
 
 
 if __name__ == "__main__":
-    predict()
+    export()
