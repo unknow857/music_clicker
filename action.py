@@ -1,98 +1,151 @@
-
-# -*- coding: utf-8 -*-
+ï»¿# -*- coding: utf-8 -*-
 
 import ctypes
-import os
-import sys
+import queue
+import threading
 import time
+import traceback
+from collections import defaultdict
 from ctypes import wintypes
-from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
-
+from dataclasses import dataclass
+from typing import Any, DefaultDict, Dict, List, Optional, Set, Tuple
 import cv2
 import numpy as np
+
+from dxgi_capture import (
+    build_region as _build_region,
+    capture_region as _capture_region,
+    create_dxgi_client as _create_dxgi_client,
+    dxgi_output_info_text as _dxgi_output_info_text,
+    format_output_info_inline as _format_output_info_inline,
+)
 
 
 
 # ====================== User Config ======================
-# „1¤7„1¤70İ5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70–3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7§Ó„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70÷1„1¤7„1¤7„1¤7„1¤7„1¤7ƒ9ı1„1¤7„1¤70Û80ö1„1¤70ã6„1¤7„1¤7„1¤7„1¤7„1¤70‘2„1¤7„1¤7„1¤7„1¤71²8„1¤7„1¤7„1¤7
-# „1¤7„1¤7„1¤7¡Â„1¤7¦¶„1¤7„1¤7„1¤7„1¤700„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70É0„1¤7„1¤7„1¤7¿3‘8„1¤7„1¤7„1¤7„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70û0„1¤7„1¤7„1¤7„1¤7„1¤70÷4„1¤7„1¤7„1¤7„1¤7„1¤7
+# ç»Ÿä¸€é…ç½®åŒºï¼šå»ºè®®åªåœ¨æ­¤ä¿®æ”¹è¶…å‚æ•°ï¼Œä¸»æµç¨‹é€»è¾‘å°½é‡ä¸è¦ç›´æ¥æ”¹ã€‚
+
 # ONNX inference
-MODEL_PATH = "yolo/best.onnx"
-CONF_THRES = 0.05   # 00„1¤7„1¤7„1¤7„1¤7„1¤70–8„1¤7„1¤7„1¤70ö5„1¤7„1¤7„1¤7„1¤7„1¤71³1„1¤7„1¤7„1¤70„8„1¤7ƒ3¿9„1¤7„1¤7„1¤70É3„1¤7„1¤7„1¤7„1¤7Ú31„1¤7„1¤7„1¤7
-NMS_MODE = "off"  # auto | on | off
-THREADS = 8#„1¤7„1¤7„1¤7„1¤7„1¤71±9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 CPU „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71³1„1¤7„1¤71Ÿ1„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71œ9„1¤7
-IOU_THRES = 0.5    # NMS „1¤7„1¤7 IoU „1¤7„1¤70ö5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 NMS_MODE=auto/on 0µ2„1¤7„1¤7§¹„1¤7„1¤7
+MODEL_PATH = "yolo/best.onnx"  # ONNX æ¨¡å‹è·¯å¾„ã€‚
+CONF_THRES = 0.05  # ç½®ä¿¡åº¦é˜ˆå€¼ï¼›è¶Šé«˜è¶Šä¿å®ˆï¼Œè¶Šä½è¶Šå®¹æ˜“è¯¯è§¦å‘ã€‚
+NMS_MODE = "off"  # NMS æ¨¡å¼ï¼šauto | on | offã€‚
+THREADS = 6  # ONNXRuntime çº¿ç¨‹æ•°ï¼›é€šå¸¸æŒ‰ CPU æ ¸å¿ƒæ•°è°ƒä¼˜ã€‚
+IOU_THRES = 0.5  # NMS çš„ IoU é˜ˆå€¼ï¼ˆä»…åœ¨ NMS_MODE=auto/on æ—¶ç”Ÿæ•ˆï¼‰ã€‚
+
 # Screen capture
-# mss monitor index: 1=primary, 0=all-monitor virtual desktop
-# „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70‘0„1¤7„1¤7„1¤70¶5„1¤7„1¤70û30É0„1¤7„1¤7„1¤70ê4„1¤7„1¤70¢9„1¤7„1¤71«8„1¤70û30É0„1¤7„1¤7„1¤7„1¤7
-MONITOR_INDEX = 1   #
-CAP_LEFT = None  # Ä¬ÈÏ°´ LANES ×Ô¶¯¼ÆËãºáÏò×¥ÆÁÆğµã
-CAP_TOP = None
-CAP_WIDTH = None  # Ä¬ÈÏ°´ LANES ×Ô¶¯¼ÆËãºáÏò×¥ÆÁ¿í¶È
-CAP_HEIGHT = None
+DXGI_DEVICE_INDEX = 0  # DXGI è®¾å¤‡ç´¢å¼•ï¼›å¤§å¤šæ•°å•æ˜¾å¡æœºå™¨ä¿æŒ 0ã€‚
+MONITOR_INDEX = 0  # DXGI è¾“å‡ºç´¢å¼•ï¼›dxcam ä¸­ 0 é€šå¸¸æ˜¯ä¸»å±ã€‚
+CAP_LEFT = None  # æŠ“å±åŒºåŸŸå·¦ä¸Šè§’ Xï¼›None æ—¶åç»­è‡ªåŠ¨æŒ‰ lane æ¨å¯¼ã€‚
+CAP_TOP = None  # æŠ“å±åŒºåŸŸå·¦ä¸Šè§’ Yï¼›None æ—¶ä½¿ç”¨è¾“å‡ºèµ·ç‚¹ã€‚
+CAP_WIDTH = None  # æŠ“å±å®½åº¦ï¼›None æ—¶åç»­è‡ªåŠ¨æŒ‰ lane æ¨å¯¼ã€‚
+CAP_HEIGHT = None  # æŠ“å±é«˜åº¦ï¼›None æ—¶ä½¿ç”¨è¾“å‡ºé«˜åº¦ã€‚
 
-# Judge by position
-# Use trigger line on local Y (relative to capture region).
-# „1¤70Á4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤707„1¤7„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7š6Ù8„1¤7„1¤7„1¤7„1¤7¡À„1¤70é7„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7§ÜÙ0î5„1¤7„1¤7ƒ14„1¤7„1¤7„1¤7„1¤7„1¤71…3„1¤7„1¤7§Ø„1¤7„1¤7„1¤7
-TRIGGER_Y_MIN = 760
-TRIGGER_Y_MAX = 950
+# Judge by position (Y è½´åˆ¤å®šå¸¦)
+TRIGGER_Y_MIN = 700  # åˆ¤å®šå¸¦ä¸Šè¾¹ç•Œï¼ˆå±€éƒ¨ Yï¼‰ã€‚
+TRIGGER_Y_MAX = 930  # åˆ¤å®šå¸¦ä¸‹è¾¹ç•Œï¼ˆå±€éƒ¨ Yï¼‰ã€‚
 
-# Lane ranges on local X (relative to capture region).
-# „1¤78Ğ9„1¤70ö00×1„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70ö3„1¤7 4 „1¤7„1¤7 lane„1¤7„1¤70‹7„1¤7„1¤7 lane „1¤7„1¤70á80İ5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-# 1,2,3,4 „1¤7„1¤7„1¤70ö1„1¤70ã1„1¤7‚4à7„1¤7„1¤7: d,f,j,k
+# High-difficulty timing logic
+JUDGE_LINE_Y = (TRIGGER_Y_MIN + TRIGGER_Y_MAX) // 2  # åˆ¤å®šçº¿ Yï¼ˆé€šå¸¸å–åˆ¤å®šå¸¦ä¸­å¿ƒï¼‰ã€‚
+APPROACH_Y_MIN = TRIGGER_Y_MIN - 260  # ä»…è·Ÿè¸ªæ¥è¿‘åŒºåŸŸçš„æœ€å° Yï¼Œæé«˜ç¨³å®šæ€§ã€‚
+TAP_SELECT_BELOW_JUDGE_PX = 50  # çŸ­æŒ‰å€™é€‰å…è®¸ä½äºåˆ¤å®šçº¿çš„æœ€å¤§åƒç´ ã€‚
+HOLD_SELECT_BELOW_JUDGE_PX = 140  # é•¿æŒ‰å€™é€‰å…è®¸ä½äºåˆ¤å®šçº¿çš„æœ€å¤§åƒç´ ã€‚
+DEFAULT_NOTE_SPEED_PX_PER_SEC = 2300.0  # éŸ³ç¬¦é»˜è®¤é€Ÿåº¦ï¼ˆåƒç´ /ç§’ï¼‰ã€‚
+MIN_NOTE_SPEED_PX_PER_SEC = 700.0  # é€Ÿåº¦ä¼°è®¡ä¸‹é™ã€‚
+MAX_NOTE_SPEED_PX_PER_SEC = 7000.0  # é€Ÿåº¦ä¼°è®¡ä¸Šé™ã€‚
+SPEED_EMA_ALPHA = 0.35  # é€Ÿåº¦ EMA å¹³æ»‘ç³»æ•°ã€‚
+TAP_EARLY_SEC = 0.028  # çŸ­æŒ‰æå‰è§¦å‘æ—¶é—´ï¼ˆç§’ï¼‰ã€‚
+TAP_LATE_SEC = 0.015  # çŸ­æŒ‰æœ€æ™šå®¹å¿æ—¶é—´ï¼ˆç§’ï¼‰ã€‚
+TAP_REARM_ABOVE_JUDGE_PX = 40.0  # çŸ­æŒ‰é‡ç½®æ‰€éœ€å›åˆ°åˆ¤å®šçº¿ä»¥ä¸Šçš„åƒç´ ã€‚
+HOLD_KEEP_EXTRA_PX = 28.0  # é•¿æŒ‰ç»´æŒæ—¶é¢å¤–å®¹å¿åƒç´ ã€‚
+
+# Lane ranges on output X (detection X + CAP_LEFT)
 LANES = [
-    {"name": "lane_1", "x_min": 706, "x_max": 833, "key": "d"},
-    {"name": "lane_2", "x_min": 833, "x_max": 957, "key": "f"},
-    {"name": "lane_3", "x_min": 957, "x_max": 1088, "key": "j"},
-    {"name": "lane_4", "x_min": 1088, "x_max": 1217, "key": "k"},
+    {"name": "lane_1", "x_min": 706, "x_max": 833, "key": "d"},  # ç¬¬1è½¨ï¼šXèŒƒå›´ä¸æ˜ å°„æŒ‰é”®ã€‚
+    {"name": "lane_2", "x_min": 833, "x_max": 957, "key": "f"},  # ç¬¬2è½¨ï¼šXèŒƒå›´ä¸æ˜ å°„æŒ‰é”®ã€‚
+    {"name": "lane_3", "x_min": 957, "x_max": 1088, "key": "j"},  # ç¬¬3è½¨ï¼šXèŒƒå›´ä¸æ˜ å°„æŒ‰é”®ã€‚
+    {"name": "lane_4", "x_min": 1088, "x_max": 1217, "key": "k"},  # ç¬¬4è½¨ï¼šXèŒƒå›´ä¸æ˜ å°„æŒ‰é”®ã€‚
 ]
 
-LANES_LEFT = int(min(float(lane["x_min"]) for lane in LANES))
-LANES_RIGHT = int(max(float(lane["x_max"]) for lane in LANES))
+LANES_LEFT = int(min(float(lane["x_min"]) for lane in LANES))  # æ‰€æœ‰è½¨é“æœ€å·¦è¾¹ç•Œã€‚
+LANES_RIGHT = int(max(float(lane["x_max"]) for lane in LANES))  # æ‰€æœ‰è½¨é“æœ€å³è¾¹ç•Œã€‚
 
 if CAP_LEFT is None:
-    CAP_LEFT = LANES_LEFT
+    CAP_LEFT = LANES_LEFT  # æœªæŒ‡å®šæ—¶ä» lane å·¦è¾¹ç•Œå¼€å§‹æŠ“ã€‚
 if CAP_WIDTH is None:
-    CAP_WIDTH = max(1, LANES_RIGHT - int(CAP_LEFT))
+    CAP_WIDTH = max(1, LANES_RIGHT - int(CAP_LEFT))  # æœªæŒ‡å®šæ—¶è¦†ç›–å…¨éƒ¨ lane å®½åº¦ã€‚
 
-# „1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤70ã1„1¤7„1¤7: class_id -> action_type
-# action_type: 0=click(„1¤7„1¤7„1¤7„1¤7„1¤7‚1Ã7), 1=long press(„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7)
-# 00„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70ã1„1¤7„1¤70¯3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Æ5„1¤7„1¤71‹6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
+# ç±»åˆ«åˆ°åŠ¨ä½œç±»å‹æ˜ å°„ï¼š0=ç‚¹æŒ‰ï¼Œ1=é•¿æŒ‰
 CLASS_TO_ACTION_TYPE = {
-    0: 0,
-    1: 1,
+    0: 0,  # class 0 -> ç‚¹æŒ‰
+    1: 1,  # class 1 -> é•¿æŒ‰
 }
 
 # Keyboard action behavior
-# „1¤7„1¤70İ5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Ë8„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Á4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¨9„1¤70È5„1¤7„1¤70È5„1¤70¶4„1¤7„1¤7
-ENABLE_KEYBOARD_ACTION = True  # „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Ë2 False „1¤7„1¤70ô8„1¤7„1¤70©2„1¤70Ğ8„1¤7„1¤71Œ0„1¤7 True„1¤7„1¤7
-LONG_PRESS_DURATION_SEC = 0.09   # „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7ƒ7Ì7„1¤713„1¤7„1¤7ƒ0 0„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71’2„1¤70ô5„1¤71¥2„1¤7„1¤7„1¤70©2„1¤7„1¤7„1¤7ƒ1Õ3„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70À5„1¤7„1¤7
-TRIGGER_COOLDOWN_SEC = 0.01 # 0Ç40İ5 lane „1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¨90µ2„1¤7‚44„1¤7ƒ0 0„1¤7„1¤7
-INPUT_MODE = "scancode"  # scancode | vk„1¤7„1¤7„1¤7„1¤70Ğ5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 scancode„1¤7„1¤7
-TAP_DURATION_SEC = 0.01  # „1¤7‚1Ã70µ2„1¤7„1¤7„1¤70…6„1¤7„1¤7„1¤70µ2„1¤7‚44„1¤7ƒ0 0„1¤7„1¤7„1¤7„1¤70ö9„1¤7„1¤7„1¤7„1¤7/0À5„1¤7„1¤7„1¤7„1¤7ƒ4»30´2„1¤7„1¤7
-PRINT_KEY_IO_LOG = False  # „1¤7É1‰6„1¤7„1¤70á30‹7„1¤70Ë8„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70É1„1¤7„1¤7„1¤7ƒ1–00¢2„1¤7„1¤7„1¤7„1¤70ü80Á0„1¤7„1¤7
-PRINT_HOLD_REFRESH_LOG = True  # „1¤7É1‰6„1¤7„1¤70á3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70÷4„1¤7„1¤701„1¤7„1¤7„1¤7„1¤70÷408„1¤70Ğ71„90î1„1¤7
+ENABLE_KEYBOARD_ACTION = True  # æ˜¯å¦çœŸå®å‘é€æŒ‰é”®ï¼›è°ƒè¯•æœŸå¯å…ˆ Falseã€‚
+TRIGGER_COOLDOWN_SEC = 0  # åŒä¸€ lane è§¦å‘å†·å´æ—¶é—´ï¼ˆç§’ï¼‰ã€‚
+INPUT_MODE = "scancode"  # æŒ‰é”®æ³¨å…¥æ¨¡å¼ï¼šscancode | vkã€‚
+TAP_DURATION_SEC = 0.01  # ç‚¹æŒ‰æŒ‰ä¸‹æŒç»­æ—¶é—´ï¼ˆç§’ï¼‰ã€‚
+PRINT_KEY_IO_LOG = False  # æ˜¯å¦æ‰“å°æŒ‰é”®æ³¨å…¥æ˜ç»†æ—¥å¿—ã€‚
+PRINT_HOLD_REFRESH_LOG = False  # æ˜¯å¦æ‰“å°é•¿æŒ‰ç»­æœŸæ—¥å¿—ã€‚
+
+# Per-lane tracking + ETA scheduling + online calibration
+TRACK_MATCH_MAX_DIST_PX = 150.0  # è½¨è¿¹åŒ¹é…æœ€å¤§è·ç¦»ï¼ˆåƒç´ ï¼‰ã€‚
+TRACK_SHORT_MISS_SEC = 0.030  # è½¨è¿¹çŸ­æ—¶ä¸¢å¤±å®¹å¿ï¼ˆç§’ï¼‰ã€‚
+TRACK_CONFIRM_FRAMES = 2  # è§¦å‘å‰æœ€å°‘ç¡®è®¤å¸§æ•°ã€‚
+ONE_SHOT_CONF_THRES = 0.72  # é«˜ç½®ä¿¡ä¸€å¸§è§¦å‘é˜ˆå€¼ã€‚
+ONE_SHOT_NEAR_LINE_PX = 52.0  # é«˜ç½®ä¿¡ä¸€å¸§è§¦å‘çš„è¿‘åˆ¤å®šçº¿è·ç¦»ï¼ˆåƒç´ ï¼‰ã€‚
+ETA_FREEZE_NEAR_LINE_PX = 28.0  # è¿‘åˆ¤å®šçº¿æ—¶å†»ç»“ ETA çš„è·ç¦»ï¼ˆåƒç´ ï¼‰ã€‚
+KALMAN_SPEED_GAIN = 0.35  # é€Ÿåº¦ Kalman å¢ç›Šã€‚
+TRACK_SPEED_BLEND = 0.70  # é€Ÿåº¦èåˆæƒé‡ï¼ˆEMA ä¸ Kalmanï¼‰ã€‚
+
+L_TOTAL_SEC = 0.030  # ç³»ç»Ÿæ€»å»¶è¿Ÿåˆå€¼ï¼ˆç§’ï¼‰ã€‚
+L_TOTAL_MIN_SEC = 0.000  # æ€»å»¶è¿Ÿä¸‹é™ï¼ˆç§’ï¼‰ã€‚
+L_TOTAL_MAX_SEC = 0.120  # æ€»å»¶è¿Ÿä¸Šé™ï¼ˆç§’ï¼‰ã€‚
+L_TOTAL_ADAPT_ALPHA = 0.08  # åœ¨çº¿è‡ªé€‚åº”æ€»å»¶è¿Ÿçš„å¹³æ»‘ç³»æ•°ã€‚
+TRIGGER_OFFSET_TAP_SEC = 0.000  # çŸ­æŒ‰é¢å¤–æ—¶é—´åç§»ï¼ˆç§’ï¼‰ã€‚
+TRIGGER_OFFSET_HOLD_SEC = 0.000  # é•¿æŒ‰é¢å¤–æ—¶é—´åç§»ï¼ˆç§’ï¼‰ã€‚
+
+CHORD_MERGE_SEC = 0.004  # å’Œå¼¦åˆå¹¶çª—å£ï¼ˆç§’ï¼‰ã€‚
+LANE_DEDUPE_WINDOW_SEC = 0.010  # åŒ lane å»é‡çª—å£ï¼ˆç§’ï¼‰ã€‚
+TAP_MIN_HOLD_SEC = 0.012  # ç‚¹æŒ‰æœ€å°æŒ‰ä½æ—¶é—´ï¼ˆç§’ï¼‰ã€‚
+
+LONG_TAIL_RELEASE_EARLY_PX = 20.0  # é•¿æŒ‰å°¾éƒ¨æå‰é‡Šæ”¾åƒç´ é˜ˆå€¼ã€‚
+LONG_LOST_RELEASE_SEC = 0.180  # é•¿æŒ‰ä¸¢å¤±åå¼ºåˆ¶é‡Šæ”¾æ—¶é—´ï¼ˆç§’ï¼‰ã€‚
+LONG_HOLD_TIMEOUT_SEC = 4.20  # é•¿æŒ‰è¶…æ—¶ä¿æŠ¤ï¼ˆç§’ï¼‰ã€‚
+LN_MIN_DURATION_SEC = 0.05  # LN é¢„æµ‹é•¿åº¦ä¸‹é™ï¼ˆç§’ï¼‰ã€‚
+LN_MAX_DURATION_SEC = 4.00  # LN é¢„æµ‹é•¿åº¦ä¸Šé™ï¼ˆç§’ï¼‰ã€‚
+LN_RELEASE_TIME_EARLY_SEC = 0.010  # æŒ‰é¢„æµ‹é‡Šæ”¾æ—¶é—´æå‰é‡ï¼ˆç§’ï¼‰ã€‚
+LN_PREDICT_TIMEOUT_EXTRA_SEC = 0.18  # é¢„æµ‹é‡Šæ”¾åä»æœªæŠ¬èµ·æ—¶çš„å…œåº•è¶…æ—¶ï¼ˆç§’ï¼‰ã€‚
+
+ENABLE_HIGH_PRECISION_TIMER = True
+WINDOWS_TIMER_RESOLUTION_MS = 1
+PRECISE_WAIT_COARSE_SEC = 0.0025
+PRECISE_WAIT_SPIN_SEC = 0.0010
+
+CALIB_LOG_EVERY = 24  # æ¯ N æ¬¡è§¦å‘æ‰“å°ä¸€æ¬¡æ ¡å‡†æ—¥å¿—ã€‚
+CALIB_LOG_KEEP_MAX = 600  # æ ¡å‡†æ—¥å¿—æœ€å¤§ä¿ç•™æ¡æ•°ã€‚
 
 # Loop behavior
-# „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Õ7„1¤7„1¤7„1¤7„1¤70¹6„1¤70†5„1¤7„1¤71½0„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¶5„1¤7„1¤7„1¤7„1¤70÷4„1¤7„1¤70Ğ6„1¤70Â00§0„1¤7
-FPS = 60.0           # <0 „1¤7„1¤70¶5„1¤7„1¤7„1¤7„1¤70ô5„1¤70³8„1¤7„1¤7„1¤7„1¤71³1„1¤7„1¤719„1¤7„1¤70†4„1¤78Ğ5„1¤70©1„1¤7„1¤7„1¤7
-SHOW_WINDOW = False # „1¤70¢9„1¤7„1¤7„1¤70¶5„1¤7„1¤7„1¤70ã9„1¤7„1¤7„1¤7„1¤713„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤7‚5–1„1¤7„1¤7„1¤7„1¤7
-PRINT_EMPTY = True # „1¤70¢9„1¤7„1¤70á3„1¤71«6„1¤7„1¤7„1¤70ô5„1¤7„1¤70Î4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤7‚5–1„1¤7„1¤7„1¤7„1¤7
-PRINT_TRIGGER_LOG = True# „1¤70¢9„1¤7„1¤70á3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70÷4„1¤7„1¤7„1¤7„1¤7„1¤70ê50ı0¦Í„1¤7„1¤7‚5–1„1¤7„1¤7„1¤7„1¤7
-HEARTBEAT_EVERY = -1   # <=0 „1¤7„1¤7„1¤7„1¤70á3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Ë20‹7 N 0ô5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70ü80Á0„1¤7„1¤7
+FPS = 60.0  # ä¸»å¾ªç¯ç›®æ ‡å¸§ç‡ï¼›<0 è¡¨ç¤ºä¸é™é€Ÿã€‚
+CAPTURE_FPS = 100.0  # æŠ“å±çº¿ç¨‹ç›®æ ‡å¸§ç‡ï¼›<0 è¡¨ç¤ºä¸é™é€Ÿã€‚
+CAPTURE_QUEUE_MAX = 3  # æŠ“å±åˆ°æ¨ç†é˜Ÿåˆ—æœ€å¤§é•¿åº¦ã€‚
+INFER_QUEUE_MAX = 3  # æ¨ç†åˆ°è°ƒåº¦é˜Ÿåˆ—æœ€å¤§é•¿åº¦ã€‚
+SCHEDULER_IDLE_SLEEP_SEC = 0.0015  # è°ƒåº¦çº¿ç¨‹ç©ºè½¬ä¼‘çœ æ—¶é•¿ï¼ˆç§’ï¼‰ã€‚
+SHOW_WINDOW = False  # æ˜¯å¦æ˜¾ç¤ºå¯è§†åŒ–çª—å£ã€‚
+PRINT_EMPTY = False  # æ— è§¦å‘æ—¶æ˜¯å¦æ‰“å°å¸§ä¿¡æ¯ã€‚
+PRINT_TRIGGER_LOG = False  # æ˜¯å¦æ‰“å°è§¦å‘æ—¥å¿—ã€‚
+HEARTBEAT_EVERY = -1  # å¿ƒè·³æ—¥å¿—é—´éš”ï¼ˆæŒ‰å¸§ï¼‰ï¼›<=0 å…³é—­ã€‚
 
-# Latency metrics: from capture-start to action trigger
-# „1¤7„1¤7„1¤7„1¤70È1„1¤7000á3„1¤70û30§0„1¤7„1¤70İ50ô5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70õ8„1¤7„1¤70‘6„1¤7„1¤7„1¤7„1¤70ã11‰7„1¤7
-ENABLE_DECISION_LATENCY = True# „1¤70¢9„1¤7„1¤7„1¤7„1¤70‹6„1¤7„1¤7„1¤7„1¤70ã1„1¤70È1„1¤70›1„1¤7
-PRINT_LATENCY_PER_ACTION = True# „1¤70¢9„1¤7„1¤7„1¤70‹7„1¤7¦Ä„1¤7„1¤7„1¤7„1¤7„1¤70÷4„1¤7„1¤7„1¤70á3„1¤70ã11‰7„1¤7
-LATENCY_SUMMARY_EVERY = 20# 0‹7„1¤7„1¤7„1¤7„1¤7 N „1¤7¦Ä„1¤70á30İ5„1¤7„1¤7„1¤70ã1„1¤70È1„1¤7„1¤70ï00Û8„1¤7„1¤7
+# Latency metrics: capture-start -> action-trigger
+ENABLE_DECISION_LATENCY = True  # æ˜¯å¦ç»Ÿè®¡å†³ç­–å»¶è¿Ÿã€‚
+PRINT_LATENCY_PER_ACTION = False  # æ˜¯å¦æ¯æ¬¡è§¦å‘æ‰“å°å»¶è¿Ÿã€‚
+LATENCY_SUMMARY_EVERY = 20  # æ¯ N æ¬¡è§¦å‘æ‰“å°å»¶è¿Ÿæ±‡æ€»ã€‚
 # =========================================================
 
 
 # ---------------------- SendInput ------------------------
-# „1¤7„1¤70İ5„1¤7„1¤7„1¤7„1¤7 Windows 0è9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70û0„1¤7ƒ1›5„1¤7‰^
-# „1¤7„1¤7„1¤705„1¤7„1¤703„1¤7„1¤7„1¤7„1¤7„1¤7‚0î40ö1„1¤70ã5„1¤7„1¤70Ç8„1¤7„1¤7„1¤7„1¤70†4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¶1„1¤7„1¤7„1¤70Ğ5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
+# æ©æ¬ç«´å¨ˆå«æ§¸ Windows é˜ç†ºæ•“æˆæ’³å†å¨‰ã„¥å†ç€¹æ°«ç®ŸéŠ†?
+# ç€¹å†ªç²«æ©å›¨æƒéˆî„ƒç·­éãƒ¥çœ°é”›å²€æ´¿éºãƒ¥å½‚é–«ä½¹å¯œé–¿î†»ç°¨æµ è®¹ç´é‡æ’®â‚¬å‚šæ‚å¨“å‘Šå™é¦çƒ˜æ«™éŠ†?
 if hasattr(wintypes, "ULONG_PTR"):
     ULONG_PTR = wintypes.ULONG_PTR
 else:
@@ -174,8 +227,8 @@ MAPVK_VK_TO_VSC = 0
 # ---------------------------------------------------------
 
 def _load_detector_cls():
-    # „1¤70ã11‹7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71Ê8„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¨60´20ö1„1¤7„1¤7„1¤70»3„1¤7„1¤7„1¤7
-    # „1¤7„1¤7„1¤7„1¤70µ6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤7ƒ0 3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71™3„1¤7„1¤7„1¤7
+    # å¯¤æƒ°ç¹œç€µç…å†éºã„§æ‚Šç»«ä¼™ç´é–¬å®å¤éšîˆšå§©éƒè·ºæ´œæ¸šæ¿Šç¦†ç¼‚å“„ã‘é©å­˜å¸´é–«â‚¬é‘æ’â‚¬?
+    # æµ å‘­æ¹ªç€¹ç‚ºæª¯éºã„§æ‚Šéƒè·ºî‡±éãƒ¯ç´é¶ãƒ©æ•Šæµ¼æ°­æ´¿é‘±æ°±åŠéŠ†?
     try:
         from onnx import FastONNXDetector as detector_cls
     except ModuleNotFoundError as exc:
@@ -188,105 +241,8 @@ def _load_detector_cls():
     return detector_cls
 
 
-def _norm_path(p: str) -> str:
-    # 0È10İ5¡¤„1¤7„1¤7„1¤7„1¤70¶4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7§³§Õ/„1¤7„1¤70ê6„1¤7„1¤7„1¤7¡¤„1¤7„1¤70â8„1¤7„1¤7„1¤70È9„1¤7§Ø0Î3„1¤7
-    return os.path.normcase(os.path.abspath(p))
-
-
-def _import_real_mss():
-    """Import third-party mss package even when local file mss.py exists."""
-    # „1¤7„1¤70‘70‘70†4„1¤7„1¤7„1¤7§Ò„1¤7„1¤7„1¤7 mss.py„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¶4„1¤7„1¤7„1¤70Ç4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70È9„1¤7„1¤7
-    # „1¤7„1¤7„1¤7„1¤7 import mss „1¤7„1¤7„1¤719„1¤7„1¤7ƒ0û7„1¤7„1¤7„1¤70‘4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¢7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤77ß3
-    script_path = Path(__file__).resolve()
-    script_norm = _norm_path(str(script_path))
-    script_dir_norm = _norm_path(str(script_path.parent))
-
-    removed_paths: List[str] = []
-    kept_paths: List[str] = []
-    for p in sys.path:
-        target = p if p else os.getcwd()
-        if _norm_path(target) == script_dir_norm:
-            removed_paths.append(p)
-        else:
-            kept_paths.append(p)
-
-    prev = sys.modules.get("mss")
-    if prev is not None:
-        prev_file = getattr(prev, "__file__", None)
-        if prev_file and _norm_path(prev_file) == script_norm:
-            sys.modules.pop("mss", None)
-
-    sys.path[:] = kept_paths
-    try:
-        import mss as mss_pkg  # type: ignore
-    except ModuleNotFoundError as exc:
-        raise ModuleNotFoundError(
-            "mss is not installed in current environment. "
-            "Run: python -m pip install mss"
-        ) from exc
-    finally:
-        for p in reversed(removed_paths):
-            sys.path.insert(0, p)
-
-    mss_file = getattr(mss_pkg, "__file__", None)
-    if mss_file and _norm_path(mss_file) == script_norm:
-        raise RuntimeError("Failed to import third-party mss package due to local name conflict")
-
-    return mss_pkg
-
-
-MSS = _import_real_mss()
-
-def _create_mss_client():
-    # „1¤7„1¤7„1¤71¥0„1¤70Ç4„1¤7·Ú mss„1¤7„1¤7„1¤7§Ö„1¤7„1¤75ø9 mss()„1¤7„1¤7„1¤7§Ö„1¤7„1¤75ø9 MSS()„1¤7„1¤7
-    if hasattr(MSS, "mss") and callable(getattr(MSS, "mss")):
-        return MSS.mss()
-    if hasattr(MSS, "MSS") and callable(getattr(MSS, "MSS")):
-        return MSS.MSS()
-    raise RuntimeError("Unsupported mss API: expected mss() or MSS class")
-
-
-def _build_region(
-    monitors: List[Dict[str, int]],
-    monitor_index: int,
-    left: Optional[int],
-    top: Optional[int],
-    width: Optional[int],
-    height: Optional[int],
-) -> Dict[str, int]:
-    # „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¶5„1¤7„1¤7„1¤71²9„1¤7¨¹„1¤7„1¤7„1¤7„1¤7„1¤70ô80û30É0„1¤7„1¤7„1¤7„1¤70Ğ5„1¤7„1¤7„1¤7
-    if monitor_index < 0 or monitor_index >= len(monitors):
-        raise ValueError(f"MONITOR_INDEX must be in [0, {len(monitors) - 1}]")
-
-    mon = monitors[monitor_index]
-    mon_left = int(mon["left"])
-    mon_top = int(mon["top"])
-    mon_width = int(mon["width"])
-    mon_height = int(mon["height"])
-
-    l = mon_left if left is None else int(left)
-    t = mon_top if top is None else int(top)
-    w = mon_width if width is None else int(width)
-    h = mon_height if height is None else int(height)
-
-    if w <= 0 or h <= 0:
-        raise ValueError("CAP_WIDTH and CAP_HEIGHT must be > 0")
-
-    l = max(mon_left, l)
-    t = max(mon_top, t)
-    w = max(1, min(w, mon_left + mon_width - l))
-    h = max(1, min(h, mon_top + mon_height - t))
-    return {"left": l, "top": t, "width": w, "height": h}
-
-
-def _capture_region(sct, region: Dict[str, int]) -> np.ndarray:
-    # mss „1¤7„1¤7„1¤7„1¤7 BGRA„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70§4„1¤7„1¤7 alpha 0Ç0„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 BGR„1¤7„1¤7
-    shot = sct.grab(region)
-    return np.asarray(shot, dtype=np.uint8)[:, :, :3]  # BGRA -> BGR
-
-
 def _lane_for_x(x_local: float) -> Optional[Dict[str, object]]:
-    # „1¤7„1¤7„1¤7„1¤70‘7„1¤7„1¤7„1¤7„1¤7„1¤7¦Ë„1¤7„1¤7„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7 lane„1¤7„1¤7
+    # éè§„åµé©î†½çˆ£å¦¯î„æ‚œæµ£å¶‡ç–†é’ã‚†æŸ‡éµâ‚¬ç?laneéŠ†?
     for lane in LANES:
         if float(lane["x_min"]) <= x_local < float(lane["x_max"]):
             return lane
@@ -298,15 +254,15 @@ def _is_y_in_trigger_band(y_local: float) -> bool:
 
 
 def _long_note_trigger_y(y1_local: float, y2_local: float, hold_active: bool) -> Tuple[bool, float]:
-    # „1¤7„1¤7„1¤7„1¤7„1¤7š6Ø5„1¤7„1¤70‹7„1¤7„1¤7¡À„1¤70é7„1¤7„1¤7„1¤7„1¤7„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤78Ô6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤707„1¤70œ1„1¤7ƒ1—1„1¤7„1¤70„8„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-    # „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7§µ„1¤70÷10Û8„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71…3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤713„1¤70ö1„1¤7„1¤7¦Â„1¤7„1¤7„1¤7ƒ1Õ3„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7
+    # é—€æŒæ½¯ç’§é”‹å¯œé”›æ°±æ•¤å¦—å—•ç¬…æˆåœ­ç´­æ©æ¶˜å†é’ã‚…ç•¾é–çŒ´ç´é–¬å®å¤é—€æŒæ½¯æ©å›¬æš±éƒæœµè…‘è¹‡å†ªå£é‹å¿•î‡ç€µè‰°åš§å©•å¿šĞ•é™æˆ™â‚¬?
+    # é—€æŒæ½¯é¸ä½¹æ¹é”›æ°¬å½§ç‘•ä½¹î”‹æµ å¶„ç¬Œé’ã‚…ç•¾é–çƒ˜æ¹é–²å¶…å½”çè¾©ç”»éˆç‡‚ç´é©æ‘åŸŒçé¹ƒå„´ç»‚è¯²ç´‘é’ã‚…ç•¾é–æ’â‚¬?
     y_top = min(y1_local, y2_local)
     y_bottom = max(y1_local, y2_local)
     # Overlap test between [y_top, y_bottom] and [TRIGGER_Y_MIN, TRIGGER_Y_MAX].
     in_band_overlap = (y_bottom >= TRIGGER_Y_MIN) and (y_top <= TRIGGER_Y_MAX)
     if hold_active:
         return in_band_overlap, y_bottom
-    #„1¤7„1¤7„1¤7„1¤7„1¤70‹4„1¤7§Ô„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70‹0„1¤7„1¤7„1¤70‹7„1¤7„1¤7¡À„1¤70é7„1¤7„1¤7„1¤7„1¤7„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤78Ô6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤707„1¤70œ1„1¤7ƒ1—1„1¤7„1¤70„8„1¤7„1¤7„1¤7„1¤7
+    # é’æ¿‡î‚¼ç‘™ï¹€å½‚æµ å¶„äº’é—€æŒæ½¯æ´æ›¡ç«Ÿæ©æ¶˜å†é’ã‚…ç•¾ç”¯ï¸¿è´Ÿæ¶“ä¼™ç´é–¬å®å¤æ©å›¨æ£­ç’§é”‹å¯œéŠ†?
     return in_band_overlap and (y_bottom >= TRIGGER_Y_MIN), y_bottom
 
 
@@ -317,27 +273,27 @@ def _is_vk_pressed(vk_code: int) -> bool:
 
 
 def _yield_thread() -> None:
-    # „1¤70¨9„1¤7„1¤7„1¤70İ50ô50µ2„1¤7¨®„1¤7 CPU„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 busy-spin „1¤7„1¤70ğ8„1¤7„1¤7„1¤7„1¤7„1¤71±90¿9„1¤7
+    # ç»›å¤Šç·Ÿæ¶“å¬©ç«´ç”¯Ñ„æ¤‚ç’â•åš­ CPUé”›å²„ä¼©é?busy-spin é¶ãˆ å´°éºã„§æ‚Šç»¾è·¨â–¼éŠ†?
     try:
         SwitchToThread()
     except Exception:
         pass
 
 def _send_key_event(key_name: str, key_up: bool) -> bool:
-    # 0È10İ5„1¤7„1¤70ü4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7/0À5„1¤7–4…8„1¤7 INPUT_MODE 0Ô5„1¤7„1¤7„1¤70È5„1¤70¶4„1¤7„1¤7
-    vk = KEY_TO_VK.get(key_name.lower())#„1¤7„1¤7„1¤71¤8„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70§0„1¤7„1¤70á8„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7ƒ0 3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 KEY_TO_VK „1¤7§µ„1¤7„1¤7Æ5Ï3„1¤7 None„1¤7„1¤7
+    # ç¼ç†¶ç«´çä½½î—Šé¸å¤æ•­é¸å¤‰ç¬…/é¶î„ƒæ£é”›å±¾å¯œ INPUT_MODE é–«å¤‹å«¨é™æˆ¦â‚¬ä½¹æŸŸå¯®å¿‹â‚¬?
+    vk = KEY_TO_VK.get(key_name.lower())  # éè§„åµé¸å¤æ•­éšå¶ˆå¹é™æ §î‡®æ´æ—‡æ«„é·ç†¼æ•­é®ä½µâ‚¬?
     if vk is None:
         return False
     flags = KEYEVENTF_KEYUP if key_up else 0
-    #„1¤7„1¤7„1¤7„1¤7 key_up „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¢2„1¤7„1¤70†3„1¤7„1¤7„1¤70À5„1¤7„1¤7„1¤70†4„1¤7„1¤7„1¤7KEYEVENTF_KEYUP „1¤7„1¤70¶50À5„1¤7„1¤7„1¤70†4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 key_up 0Ë2 True„1¤7„1¤7„1¤7„1¤7 flags „1¤7„1¤7„1¤7„1¤70Ë2 KEYEVENTF_KEYUP„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Ë2 0„1¤7„1¤7
-    w_vk = int(vk)#w_vk „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7ƒ0 308„1¤7„1¤70Ë2 vk „1¤7„1¤70ö5„1¤7„1¤7
-    w_scan = 0#w_scan „1¤7„1¤70­9„1¤7„1¤7„1¤7ƒ0 308„1¤7„1¤70Ë2 0„1¤7„1¤70­9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤703„1¤7„1¤7ƒ0 3„1¤7„1¤7§»„1¤7„1¤70Ğ5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Û80¶0„1¤7„1¤70­9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70©20µ7„1¤7š6Û0„1¤7„1¤7„1¤7
+    # éè§„åµ key_up é™å‚›æšŸéå†²ç•¾é„îˆ›å¯œæ¶“å¬­ç¹•é„îˆ›å§®ç’§èœ‚ç°¨æµ èº²â‚¬?
+    w_vk = int(vk)  # æ¦›æ¨¿î…»æµ£è·¨æ•¤é“æ°­å«™é–¿î†¾çˆœéŠ†?
+    w_scan = 0  # éµî‚£å¼¿é®ä½¹Äå¯®å¿ç¬…æµ¼æ°³î¦é‡æŒå´²æ¶“å“„ç–„é—„?scanéŠ†?
 
     if INPUT_MODE == "scancode":
         scan = int(MapVirtualKeyW(int(vk), MAPVK_VK_TO_VSC))
-        #„1¤7„1¤7„1¤7 INPUT_MODE „1¤7„1¤7 "scancode"„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Û8„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70û8„1¤7„1¤70Ë20­9„1¤7„1¤7„1¤7ƒ0’6MapVirtualKeyW „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70û8„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 MAPVK_VK_TO_VSC „1¤7„1¤70¶5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70û8„1¤7„1¤7„1¤7„1¤70­9„1¤7„1¤7„1¤7ƒ0’6
+        # scancode å¦¯â€³ç´¡æ¶“å¬ªå›é¶å©…æ«„é·ç†¼æ•­é®ä½½æµ†é¹î­è´Ÿéµî‚£å¼¿é®ä½µâ‚¬?
         if scan == 0:
-            # „1¤7„1¤7„1¤70û8„1¤7„1¤70´2„1¤711„1¤7scan „1¤7„1¤7„1¤7„1¤7 0„1¤7„1¤7„1¤7„1¤70µ2„1¤71«9„1¤7„1¤7„1¤7„1¤70Ç8„1¤7„1¤7„1¤7„1¤70†4„1¤7„1¤7„1¤7„1¤7„1¤70á3„1¤7„1¤70÷4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 False„1¤7„1¤7
+            # éµî‚£å¼¿é®ä½½æµ†é¹ãˆ ã‘ç’ãƒ¦æ¤‚é©å­˜å¸´æ©æ–¿æ´–é”›å²„ä¼©éå¶…å½‚é–«ä½¹æ£¤éå œç°¨æµ èº²â‚¬?
             if PRINT_KEY_IO_LOG:
                 print(f"[keyio] key={key_name} event={'up' if key_up else 'down'} mode={INPUT_MODE} send_ok=False reason=no_scancode")
             return False
@@ -380,21 +336,21 @@ def _key_up(key_name: str) -> bool:
 
 
 def _key_tap(key_name: str) -> bool:
-    # „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7‚1Ã7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 down+up„1¤7„1¤7
+    # é—ˆç‚ºæ¨†æ¿‰ç‚µå£é¸å¤›ç´°ç»”å¬ªåµ†é™æˆ¦â‚¬?down+upéŠ†?
     ok1 = _key_down(key_name)
     ok2 = _key_up(key_name)
     return ok1 and ok2
 
 def _is_process_admin() -> Optional[bool]:
-    # „1¤7„1¤7ùn0¢2„1¤7„1¤7„1¤7„1¤7„1¤70¢9„1¤70Ë2„1¤7„1¤7„1¤7„1¤70é3„1¤7„1¤7
-    # „1¤7„1¤7„1¤7„1¤70Ğ50Ë2„1¤7„1¤7„1¤7„1¤70é3„1¤7„1¤7„1¤7§Ø„1¤7„1¤70–3„1¤7„1¤7„1¤7„1¤70 9„1¤7Windows „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70û0„1¤7ƒ0’6
+    # å¦«â‚¬éŒãƒ¥ç¶‹é“å¶ˆç¹˜ç»‹å¬«æ§¸éšï¸¿è´Ÿç» ï¼„æ‚Šé›æ¨¸â‚¬?
+    # é‘»ãƒ¦çˆ¶é´å¿è´Ÿç» ï¼„æ‚Šé›æ¨¿ç¹ç›å²ƒâ‚¬å²ƒå‰¼éˆîƒ¿ç¬‰é„îˆ¤ç´Windows é™îˆå…˜é·ï¸½åŸ…å¨‰ã„¥å†éŠ†?
     try:
         return bool(ctypes.windll.shell32.IsUserAnAdmin())
     except Exception:
         return None
 
 def _draw_detections(frame: np.ndarray, detections: List[Dict[str, float]]) -> np.ndarray:
-    # „1¤7„1¤7„1¤70ê7„1¤7„1¤70ã9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤708„1¤7„1¤7„1¤7„1¤7„1¤707„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70–80§0„1¤7
+    # ç’‹å†­ç˜¯é™îˆî‹é–æ µç´°ç¼æ¨ºåŸ—å¦«â‚¬å¨´å¬©è…‘è¹‡å†ªå£æ¶“åº£ç–†æ·‡â€³å®³éŠ†?
     out = frame.copy()
     for det in detections:
         cx = int(round(float(det["center_x"])))
@@ -415,26 +371,426 @@ def _draw_detections(frame: np.ndarray, detections: List[Dict[str, float]]) -> n
     return out
 
 
+@dataclass
+class NoteObservation:
+    lane_name: str
+    lane: Dict[str, object]
+    key_name: str
+    cls_id: int
+    action_type: int
+    conf: float
+    cx: float
+    cy: float
+    top: float
+    bottom: float
+    head_y: float
+    dist_to_line: float
+
+
+@dataclass
+class LaneTrack:
+    track_id: int
+    lane_name: str
+    lane: Dict[str, object]
+    key_name: str
+    cls_id: int
+    action_type: int
+    first_seen_ts: float
+    last_seen_ts: float
+    seen_frames: int = 0
+    missed_since_ts: Optional[float] = None
+
+    last_conf: float = 0.0
+    center_x: float = 0.0
+    center_y: float = 0.0
+    top_y: float = 0.0
+    bottom_y: float = 0.0
+    head_y: float = 0.0
+    dist_to_line: float = 0.0
+
+    prev_head_y: Optional[float] = None
+    prev_seen_ts: Optional[float] = None
+    speed_ema: float = DEFAULT_NOTE_SPEED_PX_PER_SEC
+    speed_kalman: float = DEFAULT_NOTE_SPEED_PX_PER_SEC
+
+    eta_sec: Optional[float] = None
+    eta_frozen_sec: Optional[float] = None
+    predicted_hit_ts: Optional[float] = None
+    scheduled_press_ts: Optional[float] = None
+
+    press_sent_ts: Optional[float] = None
+    release_sent_ts: Optional[float] = None
+    hold_active: bool = False
+    hold_timeout_ts: Optional[float] = None
+    ln_height_px: Optional[float] = None
+    predicted_release_ts: Optional[float] = None
+    ln_duration_est_sec: Optional[float] = None
+
+
+@dataclass
+class CalibrationRecord:
+    track_id: int
+    lane_name: str
+    action_type: int
+    detected_ts: float
+    predicted_eta_ms: Optional[float]
+    predicted_hit_ts: Optional[float]
+    scheduled_press_ts: Optional[float]
+    actual_press_ts: float
+    result: Optional[str] = None
+
+
+@dataclass
+class CapturePacket:
+    frame_id: int
+    capture_start_ts: float
+    frame: np.ndarray
+
+
+@dataclass
+class InferencePacket:
+    frame_id: int
+    capture_start_ts: float
+    frame: np.ndarray
+    detections: List[Dict[str, float]]
+    infer_done_ts: float
+
+
+def _clamp(v: float, lo: float, hi: float) -> float:
+    return max(lo, min(hi, v))
+
+
+def _queue_put_latest(q: "queue.Queue[Any]", item: Any) -> None:
+    try:
+        q.put_nowait(item)
+        return
+    except queue.Full:
+        pass
+
+    try:
+        q.get_nowait()
+    except queue.Empty:
+        pass
+
+    try:
+        q.put_nowait(item)
+    except queue.Full:
+        pass
+
+
+def _enter_high_precision_timer() -> bool:
+    if not ENABLE_HIGH_PRECISION_TIMER:
+        return False
+    if not hasattr(ctypes.windll, "winmm"):
+        return False
+    try:
+        return ctypes.windll.winmm.timeBeginPeriod(int(WINDOWS_TIMER_RESOLUTION_MS)) == 0
+    except Exception:
+        return False
+
+
+def _leave_high_precision_timer(enabled: bool) -> None:
+    if not enabled:
+        return
+    try:
+        ctypes.windll.winmm.timeEndPeriod(int(WINDOWS_TIMER_RESOLUTION_MS))
+    except Exception:
+        pass
+
+
+def _precise_wait_until(target_ts: float) -> None:
+    while True:
+        now = time.perf_counter()
+        remain = target_ts - now
+        if remain <= 0:
+            return
+        if remain > PRECISE_WAIT_COARSE_SEC:
+            time.sleep(remain - PRECISE_WAIT_COARSE_SEC)
+            continue
+        if remain > PRECISE_WAIT_SPIN_SEC:
+            _yield_thread()
+            continue
+        # Final short spin window for sub-ms alignment.
+        while time.perf_counter() < target_ts:
+            pass
+        return
+
+
+def _update_speed_ema(
+    prev_y: Optional[float],
+    prev_t: Optional[float],
+    curr_y: float,
+    curr_t: float,
+    prev_speed: float,
+) -> float:
+    if prev_y is None or prev_t is None:
+        return prev_speed
+    dt = curr_t - prev_t
+    if dt <= 1e-4 or dt > 0.20:
+        return prev_speed
+    dy = curr_y - prev_y
+    if dy <= 0.4:
+        return prev_speed
+    inst_speed = _clamp(dy / dt, MIN_NOTE_SPEED_PX_PER_SEC, MAX_NOTE_SPEED_PX_PER_SEC)
+    return (1.0 - SPEED_EMA_ALPHA) * prev_speed + SPEED_EMA_ALPHA * inst_speed
+
+
+def _update_speed_kalman(prev_speed: float, inst_speed: float) -> float:
+    gain = _clamp(KALMAN_SPEED_GAIN, 0.01, 1.0)
+    return prev_speed + gain * (inst_speed - prev_speed)
+
+
+def _track_speed(track: LaneTrack) -> float:
+    blend = _clamp(TRACK_SPEED_BLEND, 0.0, 1.0)
+    speed = blend * track.speed_ema + (1.0 - blend) * track.speed_kalman
+    return _clamp(speed, MIN_NOTE_SPEED_PX_PER_SEC, MAX_NOTE_SPEED_PX_PER_SEC)
+
+
+def _eta_to_judge_line(head_y: float, speed_px_per_sec: float) -> float:
+    speed = max(MIN_NOTE_SPEED_PX_PER_SEC, speed_px_per_sec)
+    return (float(JUDGE_LINE_Y) - head_y) / speed
+
+
+def _is_tap_candidate_y(y_screen: float) -> bool:
+    return APPROACH_Y_MIN <= y_screen <= float(JUDGE_LINE_Y) + TAP_SELECT_BELOW_JUDGE_PX
+
+
+def _is_long_candidate_y(bottom_y_screen: float) -> bool:
+    return APPROACH_Y_MIN <= bottom_y_screen <= float(JUDGE_LINE_Y) + HOLD_SELECT_BELOW_JUDGE_PX
+
+
+def _is_hold_body_overlap(top_y_screen: float, bottom_y_screen: float) -> bool:
+    keep_min = float(TRIGGER_Y_MIN) - HOLD_KEEP_EXTRA_PX
+    keep_max = float(TRIGGER_Y_MAX) + HOLD_KEEP_EXTRA_PX
+    return (bottom_y_screen >= keep_min) and (top_y_screen <= keep_max)
+
+
+def _build_lane_observations(
+    detections: List[Dict[str, float]],
+    region_left: float,
+    region_top: float,
+) -> Dict[str, List[NoteObservation]]:
+    lane_obs: Dict[str, List[NoteObservation]] = {}
+    for det in detections:
+        cls_id = int(det["class_id"])
+        action_type = CLASS_TO_ACTION_TYPE.get(cls_id)
+        if action_type not in (0, 1):
+            continue
+
+        cx = float(det["center_x"]) + region_left
+        cy = float(det["center_y"]) + region_top
+        lane = _lane_for_x(cx)
+        if lane is None:
+            continue
+        lane_name = str(lane["name"])
+        key_name = str(lane["key"]).lower()
+        conf = float(det["confidence"])
+
+        y1 = float(det.get("y1", det["center_y"])) + region_top
+        y2 = float(det.get("y2", det["center_y"])) + region_top
+        top = min(y1, y2)
+        bottom = max(y1, y2)
+
+        if action_type == 0:
+            if not _is_tap_candidate_y(cy):
+                continue
+            head_y = cy
+        else:
+            if not _is_long_candidate_y(bottom) and not _is_hold_body_overlap(top, bottom):
+                continue
+            head_y = bottom
+
+        obs = NoteObservation(
+            lane_name=lane_name,
+            lane=lane,
+            key_name=key_name,
+            cls_id=cls_id,
+            action_type=action_type,
+            conf=conf,
+            cx=cx,
+            cy=cy,
+            top=top,
+            bottom=bottom,
+            head_y=head_y,
+            dist_to_line=float(JUDGE_LINE_Y) - head_y,
+        )
+        lane_obs.setdefault(lane_name, []).append(obs)
+    return lane_obs
+
+
+def _association_cost(track: LaneTrack, obs: NoteObservation, now_t: float) -> float:
+    dt = max(0.0, now_t - track.last_seen_ts)
+    pred_y = track.head_y + _track_speed(track) * dt
+    return abs(obs.head_y - pred_y)
+
+
+def _associate_lane_tracks(
+    tracks: List[LaneTrack],
+    observations: List[NoteObservation],
+    now_t: float,
+) -> Tuple[List[Tuple[LaneTrack, NoteObservation]], List[LaneTrack], List[NoteObservation]]:
+    if not tracks or not observations:
+        return [], list(tracks), list(observations)
+
+    pairs: List[Tuple[float, int, int]] = []
+    for ti, track in enumerate(tracks):
+        for oi, obs in enumerate(observations):
+            if track.action_type != obs.action_type:
+                continue
+            cost = _association_cost(track, obs, now_t)
+            if cost <= TRACK_MATCH_MAX_DIST_PX:
+                pairs.append((cost, ti, oi))
+
+    pairs.sort(key=lambda x: x[0])
+    used_t: Set[int] = set()
+    used_o: Set[int] = set()
+    matched: List[Tuple[LaneTrack, NoteObservation]] = []
+    for _, ti, oi in pairs:
+        if ti in used_t or oi in used_o:
+            continue
+        used_t.add(ti)
+        used_o.add(oi)
+        matched.append((tracks[ti], observations[oi]))
+
+    unmatched_tracks = [track for idx, track in enumerate(tracks) if idx not in used_t]
+    unmatched_obs = [obs for idx, obs in enumerate(observations) if idx not in used_o]
+    return matched, unmatched_tracks, unmatched_obs
+
+
+def _update_track_from_observation(track: LaneTrack, obs: NoteObservation, now_t: float) -> None:
+    prev_head = track.head_y if track.seen_frames > 0 else None
+    prev_ts = track.last_seen_ts if track.seen_frames > 0 else None
+
+    track.prev_head_y = prev_head
+    track.prev_seen_ts = prev_ts
+    track.last_seen_ts = now_t
+    track.seen_frames += 1
+    track.missed_since_ts = None
+
+    track.cls_id = obs.cls_id
+    track.last_conf = obs.conf
+    track.center_x = obs.cx
+    track.center_y = obs.cy
+    track.top_y = obs.top
+    track.bottom_y = obs.bottom
+    track.head_y = obs.head_y
+    track.dist_to_line = obs.dist_to_line
+    if track.action_type == 1:
+        ln_height_px = max(1.0, track.bottom_y - track.top_y)
+        if track.ln_height_px is None:
+            track.ln_height_px = ln_height_px
+        else:
+            # Keep the longest observed LN box to reduce occlusion-induced under-estimation.
+            track.ln_height_px = max(track.ln_height_px, ln_height_px)
+
+    track.speed_ema = _update_speed_ema(
+        prev_y=prev_head,
+        prev_t=prev_ts,
+        curr_y=track.head_y,
+        curr_t=now_t,
+        prev_speed=track.speed_ema,
+    )
+
+    if prev_head is not None and prev_ts is not None:
+        dt = now_t - prev_ts
+        if 1e-4 < dt <= 0.20:
+            dy = track.head_y - prev_head
+            if dy > 0.4:
+                inst_speed = _clamp(dy / dt, MIN_NOTE_SPEED_PX_PER_SEC, MAX_NOTE_SPEED_PX_PER_SEC)
+                track.speed_kalman = _update_speed_kalman(track.speed_kalman, inst_speed)
+
+    eta = _eta_to_judge_line(track.head_y, _track_speed(track))
+    if abs(track.dist_to_line) <= ETA_FREEZE_NEAR_LINE_PX:
+        if track.eta_frozen_sec is None:
+            track.eta_frozen_sec = eta
+        eta = track.eta_frozen_sec
+    else:
+        track.eta_frozen_sec = None
+
+    track.eta_sec = eta
+    track.predicted_hit_ts = now_t + eta
+
+
+def _is_one_shot_track(track: LaneTrack) -> bool:
+    return (
+        track.last_conf >= ONE_SHOT_CONF_THRES
+        and abs(track.dist_to_line) <= ONE_SHOT_NEAR_LINE_PX
+    )
+
+
+def _schedule_press_time(track: LaneTrack, l_total_sec: float) -> Optional[float]:
+    if track.predicted_hit_ts is None:
+        return None
+    offset = TRIGGER_OFFSET_HOLD_SEC if track.action_type == 1 else TRIGGER_OFFSET_TAP_SEC
+    return track.predicted_hit_ts - l_total_sec - offset
+
+
 def _validate_config() -> None:
-    # „1¤7„1¤7„1¤7„1¤70¢2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¢9„1¤70Ğ5„1¤7„1¤7„1¤7
     if NMS_MODE not in {"auto", "on", "off"}:
         raise ValueError("NMS_MODE must be one of: auto, on, off")
     if INPUT_MODE not in {"scancode", "vk"}:
         raise ValueError("INPUT_MODE must be one of: scancode, vk")
-    if LONG_PRESS_DURATION_SEC <= 0:
-        raise ValueError("LONG_PRESS_DURATION_SEC must be > 0")
     if TAP_DURATION_SEC < 0:
         raise ValueError("TAP_DURATION_SEC must be >= 0")
+    if TAP_MIN_HOLD_SEC <= 0:
+        raise ValueError("TAP_MIN_HOLD_SEC must be > 0")
     if FPS == 0:
         raise ValueError("FPS cannot be 0; use negative value for unlimited")
+    if CAPTURE_FPS == 0:
+        raise ValueError("CAPTURE_FPS cannot be 0; use negative value for unlimited")
+    if DXGI_DEVICE_INDEX < 0 or MONITOR_INDEX < 0:
+        raise ValueError("DXGI_DEVICE_INDEX and MONITOR_INDEX must be >= 0")
+    if CAPTURE_QUEUE_MAX < 1 or INFER_QUEUE_MAX < 1:
+        raise ValueError("CAPTURE_QUEUE_MAX and INFER_QUEUE_MAX must be >= 1")
+    if SCHEDULER_IDLE_SLEEP_SEC <= 0:
+        raise ValueError("SCHEDULER_IDLE_SLEEP_SEC must be > 0")
     if TRIGGER_Y_MIN >= TRIGGER_Y_MAX:
         raise ValueError("TRIGGER_Y_MIN must be less than TRIGGER_Y_MAX")
+    if not (TRIGGER_Y_MIN <= JUDGE_LINE_Y <= TRIGGER_Y_MAX):
+        raise ValueError("JUDGE_LINE_Y must be inside trigger band")
+    if APPROACH_Y_MIN >= TRIGGER_Y_MIN:
+        raise ValueError("APPROACH_Y_MIN must be above TRIGGER_Y_MIN")
+    if TAP_SELECT_BELOW_JUDGE_PX < 0 or HOLD_SELECT_BELOW_JUDGE_PX < 0:
+        raise ValueError("*_SELECT_BELOW_JUDGE_PX must be >= 0")
+    if MIN_NOTE_SPEED_PX_PER_SEC <= 0 or MAX_NOTE_SPEED_PX_PER_SEC < MIN_NOTE_SPEED_PX_PER_SEC:
+        raise ValueError("Invalid note speed range")
+    if not (0.0 < SPEED_EMA_ALPHA <= 1.0):
+        raise ValueError("SPEED_EMA_ALPHA must be in (0, 1]")
+    if TRACK_CONFIRM_FRAMES < 1:
+        raise ValueError("TRACK_CONFIRM_FRAMES must be >= 1")
+    if TRACK_SHORT_MISS_SEC <= 0:
+        raise ValueError("TRACK_SHORT_MISS_SEC must be > 0")
+    if TRACK_MATCH_MAX_DIST_PX <= 0:
+        raise ValueError("TRACK_MATCH_MAX_DIST_PX must be > 0")
+    if not (0.0 <= L_TOTAL_MIN_SEC <= L_TOTAL_SEC <= L_TOTAL_MAX_SEC):
+        raise ValueError("Require L_TOTAL_MIN_SEC <= L_TOTAL_SEC <= L_TOTAL_MAX_SEC and all >= 0")
+    if not (0.0 < L_TOTAL_ADAPT_ALPHA <= 1.0):
+        raise ValueError("L_TOTAL_ADAPT_ALPHA must be in (0, 1]")
+    if CHORD_MERGE_SEC < 0 or LANE_DEDUPE_WINDOW_SEC < 0:
+        raise ValueError("CHORD_MERGE_SEC and LANE_DEDUPE_WINDOW_SEC must be >= 0")
+    if LONG_TAIL_RELEASE_EARLY_PX < 0:
+        raise ValueError("LONG_TAIL_RELEASE_EARLY_PX must be >= 0")
+    if LONG_LOST_RELEASE_SEC <= 0 or LONG_HOLD_TIMEOUT_SEC <= 0:
+        raise ValueError("LONG_LOST_RELEASE_SEC and LONG_HOLD_TIMEOUT_SEC must be > 0")
+    if LN_MIN_DURATION_SEC <= 0 or LN_MAX_DURATION_SEC < LN_MIN_DURATION_SEC:
+        raise ValueError("Invalid LN duration range")
+    if LN_RELEASE_TIME_EARLY_SEC < 0 or LN_PREDICT_TIMEOUT_EXTRA_SEC < 0:
+        raise ValueError("LN release timing constants must be >= 0")
+    if WINDOWS_TIMER_RESOLUTION_MS <= 0:
+        raise ValueError("WINDOWS_TIMER_RESOLUTION_MS must be > 0")
+    if PRECISE_WAIT_COARSE_SEC <= 0 or PRECISE_WAIT_SPIN_SEC < 0:
+        raise ValueError("Invalid precise wait configuration")
+    if PRECISE_WAIT_COARSE_SEC < PRECISE_WAIT_SPIN_SEC:
+        raise ValueError("PRECISE_WAIT_COARSE_SEC must be >= PRECISE_WAIT_SPIN_SEC")
+    if CALIB_LOG_EVERY < 0 or CALIB_LOG_KEEP_MAX < 1:
+        raise ValueError("Invalid calibration log config")
     for lane in LANES:
         if float(lane["x_min"]) >= float(lane["x_max"]):
             raise ValueError(f"Invalid lane range: {lane}")
         key_name = str(lane.get("key", "")).lower()
         if key_name not in KEY_TO_VK:
             raise ValueError(f"Lane key must be one of {list(KEY_TO_VK.keys())}, got: {lane}")
+
 
 
 def main() -> None:
@@ -448,343 +804,619 @@ def main() -> None:
         nms_mode=NMS_MODE,
     )
 
-    frame_interval = 0.0 if FPS < 0 else 1.0 / FPS
+    capture_interval = 0.0 if CAPTURE_FPS < 0 else 1.0 / CAPTURE_FPS
     show_window = SHOW_WINDOW
 
-    # lane_name -> last trigger timestamp
-    last_trigger_ts: Dict[str, float] = {}#„1¤7„1¤70†40‹7„1¤7„1¤7 lane „1¤70Ğ2¦Ä„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ6„1¤70ö4„1¤7„1¤7„1¤7„1¤7„1¤70¨9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Ç40İ5 lane „1¤7„1¤70‘7„1¤7„1¤7„1¤71’2„1¤70µ2„1¤7„1¤7„1¤7„1¤7„1¤71…6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-    # lane_name -> (release_at, key_name)
-    active_holds: Dict[str, Tuple[float, str]] = {}
-    # lane_name -> queued tap count
-    pending_tap_counts: Dict[str, int] = {}
-    # lane_name -> (release_at, key_name)
-    active_taps: Dict[str, Tuple[float, str]] = {}
-    #„1¤7„1¤70†4„1¤7„1¤70¢2„1¤7„1¤7„1¤71‘9„1¤7„1¤7„1¤7„1¤7„1¤7 lane„1¤7„1¤7„1¤70ê4„1¤7„1¤7„1¤70á8„1¤7„1¤7„1¤70È5„1¤70µ2„1¤7„1¤70Ç8„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤78ã9„1¤7„1¤7„1¤7„1¤70‘7„1¤7„1¤7„1¤7„1¤7ƒ14„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 active_holds „1¤7„1¤7„1¤70†4„1¤7„1¤7„1¤7 lane „1¤7„1¤7„1¤70È5„1¤70µ2„1¤7‚44„1¤7„1¤70¢20µ2„1¤7„1¤7 + „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7‚45„1¤7„1¤7
-    # „1¤7„1¤7„1¤7„1¤70Õ7„1¤7„1¤7„1¤7§İ5å6„1¤71’8„1¤7„1¤7 active_holds„1¤7„1¤7„1¤70È5„1¤7„1¤7„1¤7§»„1¤70×4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70È5„1¤70µ2„1¤7„1¤702„1¤7„1¤7„1¤7„1¤7„1¤70Ç40µ2„1¤7„1¤7„1¤7„1¤7„1¤70Ç40İ5 lane „1¤7„1¤7„1¤7„1¤7„1¤7„1¤78ã90‘7„1¤7„1¤7„1¤7„1¤7ƒ14„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-    # „1¤7„1¤70¹6„1¤7„1¤7„1¤7„1¤7„1¤7 lane „1¤7„1¤7 active_holds „1¤7„1¤7„1¤7„1¤70È5„1¤70µ2„1¤7‚480©2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70ú9„1¤7„1¤70ö1„1¤7„1¤70‘7„1¤7„1¤7„1¤7ƒ1Õ3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
+    lane_map: Dict[str, Dict[str, object]] = {str(lane["name"]): lane for lane in LANES}
+    lane_key_map: Dict[str, str] = {lane_name: str(lane["key"]).lower() for lane_name, lane in lane_map.items()}
+    tracks_by_lane: Dict[str, List[LaneTrack]] = {lane_name: [] for lane_name in lane_map}
+    track_index: Dict[int, LaneTrack] = {}
+    next_track_id = 1
+
+    active_tap_releases: Dict[str, float] = {}
+    active_tap_track: Dict[str, int] = {}
+    active_hold_track: Dict[str, int] = {}
+    last_press_by_lane_track: DefaultDict[str, Dict[int, float]] = defaultdict(dict)
+
+    adaptive_l_total_sec = _clamp(L_TOTAL_SEC, L_TOTAL_MIN_SEC, L_TOTAL_MAX_SEC)
+    calibration_logs: List[CalibrationRecord] = []
+
+    capture_queue: "queue.Queue[CapturePacket]" = queue.Queue(maxsize=CAPTURE_QUEUE_MAX)
+    infer_queue: "queue.Queue[InferencePacket]" = queue.Queue(maxsize=INFER_QUEUE_MAX)
+    worker_errors: "queue.Queue[Tuple[str, str]]" = queue.Queue()
+    stop_event = threading.Event()
 
     latency_count = 0
     latency_sum = 0.0
     latency_max = 0.0
 
-    def release_expired_holds(now_t: float) -> None:
-        # „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70À5„1¤7–4†4„1¤7„1¤70£3„1¤70†4 release_at„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤70È50”8„1¤7
-        # „1¤7„1¤70Ç4 lane „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤713„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Õ7„1¤7„1¤7„1¤7§Ó„1¤7„1¤7„1¤7„1¤7„1¤7„1¤711„1¤7
-        done = [lane for lane, (release_at, _) in active_holds.items() if now_t >= release_at]
-        for lane in done:
-            _, key_name = active_holds[lane]
-            if ENABLE_KEYBOARD_ACTION:
-                _key_up(key_name)
-            del active_holds[lane]
-            if PRINT_TRIGGER_LOG:
-                print(f"[release] lane={lane} key={key_name}")
+    def emit_trigger_log(
+        frame_id: int,
+        track: LaneTrack,
+        action_desc: str,
+        send_ok: bool,
+        capture_start: float,
+        press_ts: float,
+    ) -> None:
+        nonlocal latency_count, latency_sum, latency_max
 
-    def process_tap_queue(now_t: float) -> None:
-        # „1¤7„1¤7„1¤70È50–7„1¤7„1¤71’1‚1Ã7
-        done = [lane for lane, (release_at, _) in active_taps.items() if now_t >= release_at]
-        for lane in done:
-            _, key_name = active_taps[lane]
-            del active_taps[lane]
-            if lane in active_holds:
+        latency_ms: Optional[float] = None
+        if ENABLE_DECISION_LATENCY:
+            latency_ms = (press_ts - capture_start) * 1000.0
+            latency_count += 1
+            latency_sum += latency_ms
+            latency_max = max(latency_max, latency_ms)
+
+        if not PRINT_TRIGGER_LOG:
+            return
+
+        msg = (
+            f"[trigger] frame={frame_id} lane={track.lane_name} key={track.key_name} "
+            f"track={track.track_id} class={track.cls_id} type={track.action_type} action={action_desc} "
+            f"conf={track.last_conf:.3f} screen=({track.center_x:.1f},{track.head_y:.1f}) "
+            f"send_ok={send_ok} L_total_ms={adaptive_l_total_sec * 1000.0:.1f}"
+        )
+
+        if track.eta_sec is not None:
+            msg += f" eta_ms={track.eta_sec * 1000.0:.1f}"
+        if track.scheduled_press_ts is not None:
+            msg += f" schedule_slip_ms={(press_ts - track.scheduled_press_ts) * 1000.0:.1f}"
+        if ENABLE_DECISION_LATENCY and PRINT_LATENCY_PER_ACTION and latency_ms is not None:
+            msg += f" latency_ms={latency_ms:.2f}"
+
+        print(msg)
+
+        if ENABLE_KEYBOARD_ACTION and not send_ok:
+            print(f"[warn] key event injection failed for key={track.key_name} mode={INPUT_MODE}")
+
+        if ENABLE_DECISION_LATENCY and latency_count % LATENCY_SUMMARY_EVERY == 0:
+            avg = latency_sum / max(1, latency_count)
+            print(f"[latency-summary] count={latency_count} avg_ms={avg:.2f} max_ms={latency_max:.2f}")
+
+    def release_hold_lane(lane_name: str, reason: str, now_t: float, frame_id: int) -> None:
+        track_id = active_hold_track.pop(lane_name, None)
+        if track_id is None:
+            return
+
+        key_name = lane_key_map[lane_name]
+        send_ok = True
+        if ENABLE_KEYBOARD_ACTION:
+            send_ok = _key_up(key_name)
+
+        track = track_index.get(track_id)
+        if track is not None:
+            track.hold_active = False
+            track.release_sent_ts = now_t
+            track.predicted_release_ts = None
+
+        if PRINT_TRIGGER_LOG:
+            print(
+                f"[release] frame={frame_id} lane={lane_name} key={key_name} "
+                f"track={track_id} reason={reason} send_ok={send_ok}"
+            )
+
+    def release_due_taps(now_t: float, frame_id: int) -> None:
+        for lane_name, release_at in list(active_tap_releases.items()):
+            if now_t < release_at:
                 continue
+            if lane_name in active_hold_track:
+                active_tap_releases.pop(lane_name, None)
+                active_tap_track.pop(lane_name, None)
+                continue
+
+            key_name = lane_key_map[lane_name]
+            send_ok = True
             if ENABLE_KEYBOARD_ACTION:
-                _key_up(key_name)
+                send_ok = _key_up(key_name)
+
+            tap_track_id = active_tap_track.pop(lane_name, None)
+            if tap_track_id is not None and tap_track_id in track_index:
+                track_index[tap_track_id].release_sent_ts = now_t
+
+            active_tap_releases.pop(lane_name, None)
+
             if PRINT_TRIGGER_LOG and PRINT_HOLD_REFRESH_LOG:
-                print(f"[tap-release] lane={lane} key={key_name}")
+                print(
+                    f"[tap-release] frame={frame_id} lane={lane_name} key={key_name} "
+                    f"track={tap_track_id} send_ok={send_ok}"
+                )
 
-        # „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70İ5„1¤7„1¤7„1¤70–80ã3‚1Ã7„1¤7„1¤70Ç4 lane „1¤7„1¤7„1¤7„1¤70ö4„1¤7§µ„1¤7„1¤7„1¤7„1¤7„1¤70Ğ0„1¤7
-        for lane in LANES:
-            lane_name = str(lane["name"])
-            pending = pending_tap_counts.get(lane_name, 0)
-            if pending <= 0 or lane_name in active_holds or lane_name in active_taps:
-                continue
+    def record_calibration(track: LaneTrack, press_ts: float) -> None:
+        nonlocal adaptive_l_total_sec
 
-            key_name = str(lane["key"]).lower()
+        record = CalibrationRecord(
+            track_id=track.track_id,
+            lane_name=track.lane_name,
+            action_type=track.action_type,
+            detected_ts=track.first_seen_ts,
+            predicted_eta_ms=None if track.eta_sec is None else track.eta_sec * 1000.0,
+            predicted_hit_ts=track.predicted_hit_ts,
+            scheduled_press_ts=track.scheduled_press_ts,
+            actual_press_ts=press_ts,
+            result=None,
+        )
+        calibration_logs.append(record)
+        if len(calibration_logs) > CALIB_LOG_KEEP_MAX:
+            del calibration_logs[: len(calibration_logs) - CALIB_LOG_KEEP_MAX]
+
+        if track.predicted_hit_ts is not None:
+            offset = TRIGGER_OFFSET_HOLD_SEC if track.action_type == 1 else TRIGGER_OFFSET_TAP_SEC
+            observed_l_total = track.predicted_hit_ts - press_ts - offset
+            if L_TOTAL_MIN_SEC <= observed_l_total <= L_TOTAL_MAX_SEC * 2.0:
+                adaptive_l_total_sec = _clamp(
+                    (1.0 - L_TOTAL_ADAPT_ALPHA) * adaptive_l_total_sec + L_TOTAL_ADAPT_ALPHA * observed_l_total,
+                    L_TOTAL_MIN_SEC,
+                    L_TOTAL_MAX_SEC,
+                )
+
+        if PRINT_TRIGGER_LOG and CALIB_LOG_EVERY > 0 and len(calibration_logs) % CALIB_LOG_EVERY == 0:
+            lead_samples = [
+                (r.predicted_hit_ts - r.actual_press_ts) * 1000.0
+                for r in calibration_logs
+                if r.predicted_hit_ts is not None
+            ]
+            avg_lead = sum(lead_samples) / max(1, len(lead_samples))
+            print(
+                f"[calib] count={len(calibration_logs)} "
+                f"adaptive_L_total_ms={adaptive_l_total_sec * 1000.0:.2f} "
+                f"avg_predicted_lead_ms={avg_lead:.2f}"
+            )
+
+    def press_track(track: LaneTrack, frame_id: int, capture_start: float) -> None:
+        now_t = time.perf_counter()
+        lane_name = track.lane_name
+        key_name = track.key_name
+
+        lane_history = last_press_by_lane_track[lane_name]
+        for old_tid, old_ts in list(lane_history.items()):
+            if now_t - old_ts > 0.6:
+                lane_history.pop(old_tid, None)
+
+        last_ts = lane_history.get(track.track_id, -1e9)
+        if now_t - last_ts < LANE_DEDUPE_WINDOW_SEC:
+            return
+        lane_history[track.track_id] = now_t
+
+        if track.action_type == 1:
+            hold_owner = active_hold_track.get(lane_name)
+            if hold_owner is not None and hold_owner != track.track_id:
+                release_hold_lane(lane_name, reason="replace_hold", now_t=now_t, frame_id=frame_id)
+
+            if lane_name in active_tap_releases:
+                if ENABLE_KEYBOARD_ACTION:
+                    _key_up(key_name)
+                old_tap_tid = active_tap_track.pop(lane_name, None)
+                if old_tap_tid is not None and old_tap_tid in track_index:
+                    track_index[old_tap_tid].release_sent_ts = now_t
+                active_tap_releases.pop(lane_name, None)
+
             send_ok = True
             if ENABLE_KEYBOARD_ACTION:
                 send_ok = _key_down(key_name)
 
-            if TAP_DURATION_SEC > 0:
-                active_taps[lane_name] = (now_t + TAP_DURATION_SEC, key_name)
-            elif ENABLE_KEYBOARD_ACTION:
-                send_ok = send_ok and _key_up(key_name)
+            track.press_sent_ts = now_t
+            track.hold_active = True
+            speed_for_release = _track_speed(track)
+            ln_height_px = track.ln_height_px if track.ln_height_px is not None else max(1.0, track.bottom_y - track.top_y)
+            ln_duration = _clamp(ln_height_px / speed_for_release, LN_MIN_DURATION_SEC, LN_MAX_DURATION_SEC)
+            track.ln_duration_est_sec = ln_duration
+            track.predicted_release_ts = now_t + max(0.0, ln_duration - LN_RELEASE_TIME_EARLY_SEC)
+            track.hold_timeout_ts = min(
+                now_t + LONG_HOLD_TIMEOUT_SEC,
+                track.predicted_release_ts + LN_PREDICT_TIMEOUT_EXTRA_SEC,
+            )
+            active_hold_track[lane_name] = track.track_id
 
-            pending -= 1
-            if pending > 0:
-                pending_tap_counts[lane_name] = pending
-            else:
-                pending_tap_counts.pop(lane_name, None)
+            record_calibration(track, now_t)
+            emit_trigger_log(frame_id, track, "press_hold_head", send_ok, capture_start, now_t)
+            return
 
-            if PRINT_TRIGGER_LOG and PRINT_HOLD_REFRESH_LOG:
-                print(f"[tap-start] lane={lane_name} key={key_name} remaining={pending} send_ok={send_ok}")
+        if lane_name in active_hold_track:
+            return
 
+        if lane_name in active_tap_releases:
+            if ENABLE_KEYBOARD_ACTION:
+                _key_up(key_name)
+            old_tap_tid = active_tap_track.get(lane_name)
+            if old_tap_tid is not None and old_tap_tid in track_index:
+                track_index[old_tap_tid].release_sent_ts = now_t
+            active_tap_releases.pop(lane_name, None)
+            active_tap_track.pop(lane_name, None)
 
-    with _create_mss_client() as sct:
+        send_ok = True
+        if ENABLE_KEYBOARD_ACTION:
+            send_ok = _key_down(key_name)
+
+        tap_hold_sec = max(TAP_MIN_HOLD_SEC, TAP_DURATION_SEC)
+        active_tap_releases[lane_name] = now_t + tap_hold_sec
+        active_tap_track[lane_name] = track.track_id
+        track.press_sent_ts = now_t
+
+        record_calibration(track, now_t)
+        emit_trigger_log(frame_id, track, f"press_tap(hold={tap_hold_sec * 1000.0:.0f}ms)", send_ok, capture_start, now_t)
+
+    def capture_worker(region: Dict[str, int]) -> None:
+        frame_id_local = 0
+        next_tick = time.perf_counter()
+        try:
+            with _create_dxgi_client(DXGI_DEVICE_INDEX, MONITOR_INDEX) as capture:
+                while not stop_event.is_set():
+                    loop_now = time.perf_counter()
+                    if capture_interval > 0 and loop_now < next_tick:
+                        _precise_wait_until(next_tick)
+                        continue
+                    if capture_interval > 0:
+                        next_tick += capture_interval
+                        if next_tick < loop_now:
+                            next_tick = loop_now + capture_interval
+
+                    capture_start = time.perf_counter()
+                    frame = _capture_region(capture, region)
+                    packet = CapturePacket(
+                        frame_id=frame_id_local,
+                        capture_start_ts=capture_start,
+                        frame=frame,
+                    )
+                    frame_id_local += 1
+                    _queue_put_latest(capture_queue, packet)
+        except Exception:
+            worker_errors.put(("capture", traceback.format_exc()))
+            stop_event.set()
+
+    def infer_worker() -> None:
+        try:
+            while not stop_event.is_set():
+                try:
+                    cap_packet = capture_queue.get(timeout=0.05)
+                except queue.Empty:
+                    continue
+
+                detections = detector.detect(cap_packet.frame)
+                infer_packet = InferencePacket(
+                    frame_id=cap_packet.frame_id,
+                    capture_start_ts=cap_packet.capture_start_ts,
+                    frame=cap_packet.frame,
+                    detections=detections,
+                    infer_done_ts=time.perf_counter(),
+                )
+                _queue_put_latest(infer_queue, infer_packet)
+        except Exception:
+            worker_errors.put(("infer", traceback.format_exc()))
+            stop_event.set()
+
+    with _create_dxgi_client(DXGI_DEVICE_INDEX, MONITOR_INDEX) as capture:
         region = _build_region(
-            monitors=sct.monitors,
-            monitor_index=MONITOR_INDEX,
+            output=capture.output,
             left=CAP_LEFT,
             top=CAP_TOP,
             width=CAP_WIDTH,
             height=CAP_HEIGHT,
         )
-        region_left = float(region["left"])
-        region_top = float(region["top"])
 
-        is_admin = _is_process_admin()
+    region_left = float(region["left"])
+    region_top = float(region["top"])
+    is_admin = _is_process_admin()
 
-        print("capture_backend=mss")
-        print(f"capture_region={region}, fps={FPS}, monitor_index={MONITOR_INDEX}")
-        print(f"keyboard_action_enabled={ENABLE_KEYBOARD_ACTION}")
-        print(f"input_mode={INPUT_MODE}, tap_duration_sec={TAP_DURATION_SEC:.3f}, key_io_log={PRINT_KEY_IO_LOG}, sizeof_INPUT={ctypes.sizeof(INPUT)}")
-        if is_admin is not None:
-            print(f"process_is_admin={is_admin}")
-            if not is_admin:
-                print("[warn] process is not admin. If osu is running as admin, injected keys will be blocked by Windows UIPI.")
-        print("[hint] Ensure osu key bindings match d/f/j/k and the game window is focused.")
-        print("Press 'q' or ESC to quit.")
+    print("capture_backend=dxgi_desktop_duplication(dxcam)")
+    dxgi_outputs = _dxgi_output_info_text()
+    if dxgi_outputs:
+        print(f"dxgi_outputs={_format_output_info_inline(dxgi_outputs)}")
+    print(
+        f"capture_region={region}, device_index={DXGI_DEVICE_INDEX}, output_index={MONITOR_INDEX}, "
+        f"capture_fps={CAPTURE_FPS}, queue_ab={CAPTURE_QUEUE_MAX}, queue_bc={INFER_QUEUE_MAX}"
+    )
+    print(f"judge_line_y={JUDGE_LINE_Y}, trigger_band=[{TRIGGER_Y_MIN},{TRIGGER_Y_MAX}]")
+    print(
+        "track_schedule="
+        f"confirm_frames={TRACK_CONFIRM_FRAMES} "
+        f"one_shot_conf={ONE_SHOT_CONF_THRES:.2f} "
+        f"one_shot_near_line_px={ONE_SHOT_NEAR_LINE_PX:.1f}"
+    )
+    print(
+        "timing="
+        f"L_total_ms={adaptive_l_total_sec * 1000.0:.1f} "
+        f"chord_ms={CHORD_MERGE_SEC * 1000.0:.1f} "
+        f"lane_dedupe_ms={LANE_DEDUPE_WINDOW_SEC * 1000.0:.1f}"
+    )
+    print(f"keyboard_action_enabled={ENABLE_KEYBOARD_ACTION}")
+    print(
+        f"input_mode={INPUT_MODE}, tap_duration_sec={TAP_DURATION_SEC:.3f}, "
+        f"key_io_log={PRINT_KEY_IO_LOG}, sizeof_INPUT={ctypes.sizeof(INPUT)}"
+    )
+    if is_admin is not None:
+        print(f"process_is_admin={is_admin}")
+        if not is_admin:
+            print("[warn] process is not admin. If osu is running as admin, injected keys will be blocked by Windows UIPI.")
+    timer_high_precision_enabled = _enter_high_precision_timer()
+    print(
+        f"high_precision_timer={'on' if timer_high_precision_enabled else 'off'} "
+        f"(request={WINDOWS_TIMER_RESOLUTION_MS}ms)"
+    )
+    print("[hint] Ensure osu key bindings match d/f/j/k and the game window is focused.")
+    print("Press 'q' or ESC to quit.")
 
-        next_tick = time.perf_counter()
-        frame_id = 0
+    capture_thread = threading.Thread(
+        target=capture_worker,
+        args=(region,),
+        name="capture_worker",
+        daemon=True,
+    )
+    infer_thread = threading.Thread(
+        target=infer_worker,
+        name="infer_worker",
+        daemon=True,
+    )
+    capture_thread.start()
+    infer_thread.start()
 
-        try:
-            while True:
-                loop_now = time.perf_counter()
-                release_expired_holds(loop_now)
-                process_tap_queue(loop_now)
+    frame_id = 0
 
-                if frame_interval > 0 and loop_now < next_tick:
-                    _yield_thread()
+    try:
+        while not stop_event.is_set():
+            loop_now = time.perf_counter()
+            release_due_taps(loop_now, frame_id)
+
+            try:
+                worker_name, worker_trace = worker_errors.get_nowait()
+                print(f"[error] worker={worker_name}\n{worker_trace}")
+                break
+            except queue.Empty:
+                pass
+
+            try:
+                infer_packet = infer_queue.get(timeout=SCHEDULER_IDLE_SLEEP_SEC)
+            except queue.Empty:
+                continue
+
+            frame_id = infer_packet.frame_id
+            capture_start = infer_packet.capture_start_ts
+            frame = infer_packet.frame
+            detections = infer_packet.detections
+            lane_observations = _build_lane_observations(
+                detections=detections,
+                region_left=region_left,
+                region_top=region_top,
+            )
+            frame_now = infer_packet.infer_done_ts
+
+            # Update lane tracks by nearest-match association.
+            for lane_name in lane_map:
+                lane_tracks = tracks_by_lane[lane_name]
+                obs_list = lane_observations.get(lane_name, [])
+                matched, unmatched_tracks, unmatched_obs = _associate_lane_tracks(
+                    tracks=lane_tracks,
+                    observations=obs_list,
+                    now_t=frame_now,
+                )
+
+                for track, obs in matched:
+                    _update_track_from_observation(track, obs, frame_now)
+
+                for track in unmatched_tracks:
+                    if track.missed_since_ts is None:
+                        track.missed_since_ts = frame_now
+
+                for obs in unmatched_obs:
+                    track = LaneTrack(
+                        track_id=next_track_id,
+                        lane_name=lane_name,
+                        lane=obs.lane,
+                        key_name=obs.key_name,
+                        cls_id=obs.cls_id,
+                        action_type=obs.action_type,
+                        first_seen_ts=frame_now,
+                        last_seen_ts=frame_now,
+                    )
+                    next_track_id += 1
+                    _update_track_from_observation(track, obs, frame_now)
+                    lane_tracks.append(track)
+                    track_index[track.track_id] = track
+
+            # Maintain/release active holds.
+            for lane_name, hold_tid in list(active_hold_track.items()):
+                track = track_index.get(hold_tid)
+                if track is None:
+                    release_hold_lane(lane_name, reason="track_missing", now_t=frame_now, frame_id=frame_id)
                     continue
-                if frame_interval > 0:
-                    next_tick += frame_interval
-                    if next_tick < loop_now:
-                        next_tick = loop_now + frame_interval
-                # 0û30§0„1¤7„1¤70¢2„1¤7„1¤70‘30ô5„1¤7„1¤70ö4„1¤7„1¤7 ONNX „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-                capture_start = loop_now
-                frame = _capture_region(sct, region)
-                detections = detector.detect(frame)
 
-                # 0Ç40İ50ô50‹7„1¤7„1¤7 lane 0÷1„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70ä1„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70‘7„1¤7‚6ñ0
-                # „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70ê4„1¤7„1¤7„1¤70Ç4¦Ë„1¤70‹2„1¤7„1¤7„1¤7„1¤7„1¤70…8„1¤7„1¤71…6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-                lane_best: Dict[str, Dict[str, object]] = {}
-                held_long_in_trigger: Set[str] = set()
-                held_long_out_trigger: Set[str] = set()
-                #„1¤7„1¤7„1¤71’8„1¤70†40‹7„1¤7„1¤7 lane „1¤7„1¤70Ö5„1¤7„1¤70£0„1¤70‘7„1¤7„1¤7„1¤7„1¤70Î4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7¦Ë„1¤7¨¢„1¤7„1¤7„1¤7„1¤70–80§0„1¤7„1¤7„1¤7„1¤70È4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70È30§0„1¤7
+                # Primary release signal: remember LN length at head and release by predicted time.
+                if track.predicted_release_ts is not None and frame_now >= track.predicted_release_ts:
+                    release_hold_lane(lane_name, reason="predicted_release", now_t=frame_now, frame_id=frame_id)
+                    continue
 
-                for det in detections:  
-                    #„1¤70×2„1¤78ã9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70‘7„1¤7‚7Ó1„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7§Ø„1¤7„1¤70¢9„1¤7„1¤7„1¤7ƒ14„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70ê4„1¤7„1¤7„1¤70á8„1¤7„1¤7 lane „1¤70È4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Æ3„1¤7
-                    lx = float(det["center_x"])
-                    ly_center = float(det["center_y"])
-                    lx_abs = lx + region_left
-                    ly_center_abs = ly_center + region_top
-                    conf = float(det["confidence"])
-                    cls_id = int(det["class_id"])
+                # Visual tail still acts as an auxiliary early-release signal.
+                if track.top_y >= float(JUDGE_LINE_Y) - LONG_TAIL_RELEASE_EARLY_PX:
+                    release_hold_lane(lane_name, reason="tail_release_visual", now_t=frame_now, frame_id=frame_id)
+                    continue
 
-                    lane = _lane_for_x(lx_abs)#„1¤7§Ø„1¤70İ5„1¤7„1¤70‘7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70£0„1¤7lane
-                    if lane is None:
+                # Fallbacks for severe occlusion or desync.
+                if frame_now - track.last_seen_ts > LONG_LOST_RELEASE_SEC:
+                    release_hold_lane(lane_name, reason="lost_too_long", now_t=frame_now, frame_id=frame_id)
+                    continue
+                if track.hold_timeout_ts is not None and frame_now >= track.hold_timeout_ts:
+                    release_hold_lane(lane_name, reason="hold_timeout", now_t=frame_now, frame_id=frame_id)
+                    continue
+
+            # Schedule due notes (2-frame confirm default, high-conf near-line one-shot).
+            ready_tracks: List[LaneTrack] = []
+            for lane_name, lane_tracks in tracks_by_lane.items():
+                for track in lane_tracks:
+                    if track.press_sent_ts is not None:
                         continue
-                    lane_name = str(lane["name"])
-
-                    action_type = CLASS_TO_ACTION_TYPE.get(cls_id)
-                    if action_type not in (0, 1):
+                    if track.predicted_hit_ts is None:
+                        continue
+                    if track.missed_since_ts is not None and (frame_now - track.last_seen_ts) > TRACK_SHORT_MISS_SEC:
                         continue
 
-                    in_trigger = False#„1¤7„1¤7„1¤7„1¤7„1¤7§Ø„1¤7„1¤7„1¤7„1¤70‘7„1¤7„1¤7„1¤70¢9„1¤7„1¤7„1¤7„1¤7„1¤70»4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤708„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Ë2 False
-                    judge_y = ly_center_abs
-                    if action_type == 1:
-                        #„1¤7„1¤7„1¤70‘7„1¤7„1¤70Ë2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¶0„1¤70‹7„1¤7„1¤7¡À„1¤70é7„1¤7„1¤7„1¤7„1¤7„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7„1¤78Ô6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤707„1¤70œ1„1¤7ƒ1—1„1¤7„1¤70„8„1¤7„1¤7„1¤7„1¤7
-                        # 0Ç40µ2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71’8„1¤70÷10Û8„1¤7„1¤7„1¤7„1¤7„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71…3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤713„1¤70ö1„1¤7„1¤7¦Â„1¤7„1¤7„1¤7ƒ1Õ3„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7
-                        y1_local = float(det.get("y1", ly_center)) + region_top
-                        y2_local = float(det.get("y2", ly_center)) + region_top
-                        hold_active = lane_name in active_holds
-                        in_trigger, judge_y = _long_note_trigger_y(y1_local, y2_local, hold_active)
-                        if hold_active:
-                            if in_trigger:
-                                held_long_in_trigger.add(lane_name)#„1¤7„1¤7„1¤7„1¤70×4„1¤7„1¤71‘9„1¤7„1¤7„1¤70ü80Á0„1¤70¹7„1¤7„1¤7„1¤70‹0„1¤7„1¤7„1¤70‹7„1¤7„1¤70Ï9„1¤70é7„1¤7ƒ1Õ3„1¤7§Ø„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤78Ô6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤707„1¤70œ1„1¤7ƒ1—1„1¤7„1¤70„8„1¤7„1¤7„1¤7„1¤7
-                            else:
-                                held_long_out_trigger.add(lane_name)
+                    need_frames = 1 if _is_one_shot_track(track) else TRACK_CONFIRM_FRAMES
+                    if track.seen_frames < need_frames:
+                        continue
+
+                    schedule_ts = _schedule_press_time(track, adaptive_l_total_sec)
+                    if schedule_ts is None:
+                        continue
+                    track.scheduled_press_ts = schedule_ts
+                    if schedule_ts <= frame_now + CHORD_MERGE_SEC:
+                        ready_tracks.append(track)
+
+            ready_tracks.sort(
+                key=lambda t: (
+                    1e18 if t.scheduled_press_ts is None else t.scheduled_press_ts,
+                    t.lane_name,
+                    t.track_id,
+                )
+            )
+
+            # Merge near-simultaneous hits as chord (<= 8ms).
+            idx = 0
+            while idx < len(ready_tracks):
+                base = ready_tracks[idx]
+                base_ts = frame_now if base.scheduled_press_ts is None else base.scheduled_press_ts
+                group: List[LaneTrack] = []
+                while idx < len(ready_tracks):
+                    cur = ready_tracks[idx]
+                    cur_ts = frame_now if cur.scheduled_press_ts is None else cur.scheduled_press_ts
+                    if cur_ts > base_ts + CHORD_MERGE_SEC:
+                        break
+                    group.append(cur)
+                    idx += 1
+
+                # One action per lane in one dispatch batch; prefer earlier schedule and hold.
+                lane_choice: Dict[str, LaneTrack] = {}
+                for track in group:
+                    prev = lane_choice.get(track.lane_name)
+                    if prev is None:
+                        lane_choice[track.lane_name] = track
+                        continue
+                    prev_ts = frame_now if prev.scheduled_press_ts is None else prev.scheduled_press_ts
+                    curr_ts = frame_now if track.scheduled_press_ts is None else track.scheduled_press_ts
+                    if curr_ts < prev_ts:
+                        lane_choice[track.lane_name] = track
+                    elif abs(curr_ts - prev_ts) <= 1e-6 and track.action_type > prev.action_type:
+                        lane_choice[track.lane_name] = track
+
+                for track in sorted(
+                    lane_choice.values(),
+                    key=lambda t: (1e18 if t.scheduled_press_ts is None else t.scheduled_press_ts, t.lane_name),
+                ):
+                    dispatch_target = (
+                        time.perf_counter()
+                        if track.scheduled_press_ts is None
+                        else float(track.scheduled_press_ts)
+                    )
+                    if dispatch_target > time.perf_counter():
+                        _precise_wait_until(dispatch_target)
+                    press_track(track, frame_id, capture_start)
+
+            # Prune stale tracks.
+            for lane_name, lane_tracks in list(tracks_by_lane.items()):
+                kept: List[LaneTrack] = []
+                for track in lane_tracks:
+                    stale_sec = frame_now - track.last_seen_ts
+                    remove_track = False
+
+                    if track.hold_active:
+                        kept.append(track)
+                        continue
+
+                    if track.action_type == 1:
+                        if track.release_sent_ts is not None and frame_now - track.release_sent_ts > 0.08:
+                            remove_track = True
+                        elif track.press_sent_ts is None:
+                            if stale_sec > TRACK_SHORT_MISS_SEC and (
+                                track.predicted_hit_ts is None or frame_now - track.predicted_hit_ts > 0.12
+                            ):
+                                remove_track = True
+                        elif lane_name not in active_hold_track and stale_sec > LONG_LOST_RELEASE_SEC:
+                            remove_track = True
                     else:
-                        in_trigger = _is_y_in_trigger_band(ly_center_abs)
+                        if track.press_sent_ts is not None:
+                            if track.release_sent_ts is not None and frame_now - track.release_sent_ts > 0.08:
+                                remove_track = True
+                            elif frame_now - track.press_sent_ts > 0.30:
+                                remove_track = True
+                        elif stale_sec > TRACK_SHORT_MISS_SEC and (
+                            track.predicted_hit_ts is None or frame_now - track.predicted_hit_ts > 0.10
+                        ):
+                            remove_track = True
 
-                    if not in_trigger:#„1¤7„1¤7„1¤70‘7„1¤7„1¤70‹4„1¤7§ß„1¤7„1¤7ƒ14„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70È0„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70‘7„1¤7„1¤7„1¤70¹7„1¤7
-                        continue
+                    if remove_track:
+                        track_index.pop(track.track_id, None)
+                    else:
+                        kept.append(track)
+                tracks_by_lane[lane_name] = kept
 
-                    prev = lane_best.get(lane_name)
-                    #„1¤7„1¤7„1¤7„1¤70Ç40İ5 lane „1¤708„1¤7„1¤70‘7„1¤7‚6ş70÷1„1¤7„1¤7„1¤7„1¤7„1¤70£0„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70ä1„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤700„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71…6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-                    # „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 judge_y „1¤7„1¤7„1¤70©8„1¤7„1¤70‘0„1¤70‘7„1¤7„1¤7„1¤7„1¤70ä1„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-                    if prev is None or judge_y > float(prev["ly"]):
-                        #„1¤7„1¤7„1¤7„1¤7„1¤70¢20‘7„1¤7„1¤7„1¤7„1¤70ä1„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7judge_y „1¤7„1¤7„1¤7Ô8„5„1¤7
-                        # „1¤70È6„1¤7„1¤7„1¤7 lane_best „1¤7„1¤7„1¤7„1¤7„1¤7 lane „1¤7„1¤7„1¤7„1¤70Î4„1¤7„1¤7„1¤7„1¤70†4„1¤7„1¤7„1¤70‘7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71£3„1¤7
-                        lane_best[lane_name] = {
-                            "lane": lane,
-                            "lx": lx_abs,
-                            "ly": judge_y,  # „1¤7„1¤70†4„1¤7„1¤7„1¤71‘70©80Ğ3„1¤7 Y „1¤7„1¤7„1¤7„1¤7
-                            "confidence": conf,
-                            "class_id": cls_id,
-                            "action_type": int(action_type),
-                        }
+            centers_screen: List[Tuple[float, float]] = []
+            for obs_list in lane_observations.values():
+                centers_screen.extend((obs.cx, obs.cy) for obs in obs_list)
 
-                hold_now_t = time.perf_counter()
-                for lane_name, (prev_release_at, key_name) in list(active_holds.items()):
-                    if lane_name in held_long_out_trigger:
-                        if ENABLE_KEYBOARD_ACTION:
-                            _key_up(key_name)
-                        del active_holds[lane_name]
-                        if PRINT_TRIGGER_LOG:
-                            print(
-                                f"[release-immediate] frame={frame_id} lane={lane_name} key={key_name} "
-                                "reason=left_trigger_range"
-                            )
-                        continue
+            if centers_screen or PRINT_EMPTY:
+                if not PRINT_TRIGGER_LOG:
+                    print(f"frame={frame_id} centers_screen_xy={centers_screen}")
 
-                    if lane_name in held_long_in_trigger:
-                        #„1¤7„1¤7„1¤70Ç40İ5 lane „1¤7„1¤7„1¤7„1¤7„1¤7„1¤78ã90‘7„1¤7„1¤7„1¤7„1¤7ƒ14„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70‹0„1¤7„1¤70¹6„1¤7„1¤7„1¤7„1¤7„1¤7 lane „1¤7„1¤7 active_holds „1¤7„1¤7„1¤7„1¤70È5„1¤70µ2„1¤7‚480©2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70ú9„1¤7„1¤70ö1„1¤7„1¤70‘7„1¤7„1¤7„1¤7ƒ1Õ3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-                        new_release_at = max(prev_release_at, hold_now_t + LONG_PRESS_DURATION_SEC)
-                        active_holds[lane_name] = (new_release_at, key_name)
-                        if PRINT_TRIGGER_LOG and PRINT_HOLD_REFRESH_LOG:
-                            print(
-                                f"[hold-refresh] frame={frame_id} lane={lane_name} key={key_name} "
-                                f"new_release_in={new_release_at - hold_now_t:.3f}s"
-                            )
-                        
+            infer_ms = (time.perf_counter() - capture_start) * 1000.0
 
-                    
-
-                centers_screen: List[Tuple[float, float]] = []
-
-                for lane_name, info in lane_best.items():
-                    # „1¤7„1¤700„1¤7„1¤7„1¤7„1¤7„1¤70û8„1¤7„1¤70Ë20µ6„1¤70µ7„1¤7„1¤7„1¤7„1¤7„1¤7
-                    lane = info["lane"]
-                    lx = float(info["lx"])
-                    ly = float(info["ly"])
-                    conf = float(info["confidence"])
-                    cls_id = int(info["class_id"])
-                    key_name = str(lane["key"]).lower()
-
-                    action_type = int(info["action_type"])
-
-                    centers_screen.append((lx, ly))
-
-                    now_t = time.perf_counter()
-
-                    if lane_name in active_holds:
-                        # „1¤70Ö4„1¤7„1¤71‘9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7§µ„1¤7„1¤7„1¤7„1¤7„1¤7/„1¤7„1¤7„1¤7„1¤7„1¤70È5„1¤7„1¤7„1¤7„1¤71’8„1¤7„1¤70ı0¦Ä„1¤7„1¤7„1¤7„1¤7„1¤7
-                        continue
-
-                    last_t = last_trigger_ts.get(lane_name, 0.0)#„1¤7„1¤7„1¤70Ç40İ5 lane „1¤7„1¤7„1¤70Ğ2¦Ä„1¤7„1¤7„1¤70µ2„1¤7‚480©2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70¨90µ2„1¤7„1¤70Û8„1¤7Ô8™1„1¤7„1¤7„1¤70Ç40İ5 lane „1¤7„1¤70‘7„1¤7„1¤7„1¤71’2„1¤70µ2„1¤7„1¤7„1¤7„1¤7„1¤71…6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-                    if now_t - last_t < TRIGGER_COOLDOWN_SEC:
-                        # „1¤7„1¤70¨9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Ç40İ50‘7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-                        continue
-
-                    # Action trigger: 0=tap key, 1=long press key
-                    send_ok = True
-                    if action_type == 0:#„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 0„1¤7„1¤7„1¤7‚1Ã7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 lane „1¤70–80ã2„1¤7„1¤7„1¤70ö4„1¤7§µ„1¤7„1¤7„1¤7„1¤7„1¤70Ç4 lane „1¤7‚1Ã7„1¤7„1¤7„1¤70Ğ0„1¤7„1¤7„1¤7
-                        pending_tap_counts[lane_name] = pending_tap_counts.get(lane_name, 0) + 1
-                        queued = pending_tap_counts[lane_name]
-                        action_desc = f"key_tap_queue(total={queued})"
-                    else:#„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 1„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70İ5„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70†4„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7 active_holds „1¤7„1¤7„1¤70†4„1¤7„1¤7„1¤7 lane „1¤7„1¤7„1¤70È5„1¤70µ2„1¤7‚44„1¤7„1¤70¢20µ2„1¤7„1¤7 + „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7‚45„1¤7„1¤7
-                        #„1¤7„1¤7„1¤7„1¤7„1¤71’8‚4í6„1¤71…6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70…9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤78é6„1¤7„1¤7„1¤7„1¤7„1¤71…6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤71‘9„1¤7„1¤7„1¤7„1¤7„1¤78ã9„1¤7„1¤70‘7„1¤7„1¤70µ20¹6„1¤7„1¤7„1¤70È5„1¤70µ2„1¤7‚480©2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70ú9„1¤7„1¤70ö1„1¤7„1¤70‘7„1¤7„1¤7„1¤7ƒ1Õ3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-                        if ENABLE_KEYBOARD_ACTION:
-                            send_ok = _key_down(key_name)
-                        pending_tap_counts.pop(lane_name, None)
-                        active_taps.pop(lane_name, None)
-                        active_holds[lane_name] = (now_t + LONG_PRESS_DURATION_SEC, key_name)
-                        #„1¤7„1¤7 active_holds „1¤7„1¤7„1¤70†4„1¤7„1¤7„1¤7 lane „1¤7„1¤7„1¤70È5„1¤70µ2„1¤7‚44„1¤7„1¤70¢20µ2„1¤7„1¤7 + „1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7‚45„1¤7„1¤7„1¤70é3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70È50”8„1¤7
-                        action_desc = f"key_hold({LONG_PRESS_DURATION_SEC:.2f}s)"
-
-                    last_trigger_ts[lane_name] = now_t#„1¤7„1¤70†4„1¤7„1¤7„1¤7 lane „1¤7„1¤7„1¤7„1¤7„1¤70…7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ6„1¤70ö4„1¤7„1¤7„1¤7„1¤7„1¤70¨9„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70Ç40İ5 lane „1¤7„1¤70‘7„1¤7„1¤7„1¤71’2„1¤70µ2„1¤7„1¤7„1¤7„1¤7„1¤71…6„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-
-                    latency_ms = None
-                    if ENABLE_DECISION_LATENCY:
-                        # „1¤7„1¤7„1¤7„1¤7„1¤70ã11‹6„1¤70û30É0„1¤7„1¤70¶3„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7
-                        latency_ms = (now_t - capture_start) * 1000.0
-                        latency_count += 1
-                        latency_sum += latency_ms
-                        latency_max = max(latency_max, latency_ms)
-
-                    if PRINT_TRIGGER_LOG:
-                        msg = (
-                            f"[trigger] frame={frame_id} lane={lane_name} key={key_name} "
-                            f"class={cls_id} type={action_type} action={action_desc} "
-                            f"conf={conf:.3f} screen=({lx:.1f},{ly:.1f}) send_ok={send_ok}"
-                        )
-                        if ENABLE_DECISION_LATENCY and PRINT_LATENCY_PER_ACTION and latency_ms is not None:
-                            msg += f" latency_ms={latency_ms:.2f}"
-                        print(msg)
-                        if ENABLE_KEYBOARD_ACTION and not send_ok:
-                            print(f"[warn] key event injection failed for key={key_name} mode={INPUT_MODE}")
-
-                        if ENABLE_DECISION_LATENCY and latency_count % LATENCY_SUMMARY_EVERY == 0:
-                            avg = latency_sum / max(1, latency_count)
-                            print(
-                                f"[latency-summary] count={latency_count} avg_ms={avg:.2f} max_ms={latency_max:.2f}"
-                            )
-
-                # „1¤7„1¤7„1¤7„1¤7„1¤70È3‚1Ã7„1¤70È5„1¤7„1¤7„1¤7„1¤7„1¤70Õ7„1¤7„1¤7„1¤7„1¤7‚1Û7„1¤7„1¤7„1¤7„1¤7
-
-                if centers_screen or PRINT_EMPTY:
-                    if not PRINT_TRIGGER_LOG:
-                        print(f"frame={frame_id} centers_screen_xy={centers_screen}")
-
-                infer_ms = (time.perf_counter() - capture_start) * 1000.0
-
-                if HEARTBEAT_EVERY > 0 and frame_id % HEARTBEAT_EVERY == 0:
-                    # „1¤7„1¤7„1¤7„1¤7„1¤7„1¤70÷4„1¤7„1¤7„1¤71’51˜2„1¤70Õ7„1¤7„1¤70ü80Á0„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70µ2„1¤7„1¤7
-                    top_det_msg = "top=none"
-                    if detections:
-                        top_det = max(detections, key=lambda d: float(d["confidence"]))
-                        top_det_msg = (
-                            f"top=c{int(top_det['class_id'])}@({float(top_det['center_x']):.1f},{float(top_det['center_y']):.1f}) "
-                            f"conf={float(top_det['confidence']):.3f}"
-                        )
-                    print(
-                        f"[heartbeat] frame={frame_id} det={len(detections)} lane_candidates={len(lane_best)} "
-                        f"candidates_after_cls={len(centers_local)} active_holds={len(active_holds)} infer_ms={infer_ms:.2f} {top_det_msg}"
+            if HEARTBEAT_EVERY > 0 and frame_id % HEARTBEAT_EVERY == 0:
+                top_det_msg = "top=none"
+                if detections:
+                    top_det = max(detections, key=lambda d: float(d["confidence"]))
+                    top_det_msg = (
+                        f"top=c{int(top_det['class_id'])}@({float(top_det['center_x']):.1f},{float(top_det['center_y']):.1f}) "
+                        f"conf={float(top_det['confidence']):.3f}"
                     )
+                total_tracks = sum(len(v) for v in tracks_by_lane.values())
+                print(
+                    f"[heartbeat] frame={frame_id} det={len(detections)} tracks={total_tracks} "
+                    f"active_holds={len(active_hold_track)} taps_wait_release={len(active_tap_releases)} "
+                    f"queue_ab={capture_queue.qsize()} queue_bc={infer_queue.qsize()} "
+                    f"infer_ms={infer_ms:.2f} {top_det_msg}"
+                )
 
-                if show_window:
-                    # „1¤7„1¤7„1¤70é6„1¤7„1¤71’9„1¤7„1¤7„1¤7„1¤7„1¤70Û80µ2„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤70â8„1¤7ƒ3²2
-                    vis = _draw_detections(frame, detections)
-                    cv2.putText(
-                        vis,
-                        f"infer={infer_ms:.2f}ms fps_limit={FPS:.2f}",
-                        (10, 22),
-                        cv2.FONT_HERSHEY_SIMPLEX,
-                        0.6,
-                        (0, 255, 255),
-                        2,
-                        cv2.LINE_AA,
-                    )
-                    try:
-                        cv2.imshow("action_infer", vis)
-                        key = cv2.waitKey(1) & 0xFF
-                        if key in (27, ord("q")):
-                            break
-                    except cv2.error:
-                        print("OpenCV GUI backend unavailable, auto-disable SHOW_WINDOW.")
-                        show_window = False
+            if show_window:
+                vis = _draw_detections(frame, detections)
+                cv2.putText(
+                    vis,
+                    f"infer={infer_ms:.2f}ms capture_fps={CAPTURE_FPS:.1f}",
+                    (10, 22),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.6,
+                    (0, 255, 255),
+                    2,
+                    cv2.LINE_AA,
+                )
+                try:
+                    cv2.imshow("action_infer", vis)
+                    key = cv2.waitKey(1) & 0xFF
+                    if key in (27, ord("q")):
+                        stop_event.set()
+                        break
+                except cv2.error:
+                    print("OpenCV GUI backend unavailable, auto-disable SHOW_WINDOW.")
+                    show_window = False
 
-                frame_id += 1
+            frame_id += 1
 
+    finally:
+        stop_event.set()
+        capture_thread.join(timeout=1.0)
+        infer_thread.join(timeout=1.0)
 
-        finally:
-            # „1¤70»3„1¤70¢20È10İ5„1¤70È5„1¤7„1¤7„1¤7„1¤7§Ô„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤7„1¤79¢4„1¤7„1¤7„1¤7„1¤7
-            # Ensure all held keys are released on exit.
-            for lane_name, (_, key_name) in list(active_holds.items()):
-                if ENABLE_KEYBOARD_ACTION:
-                    _key_up(key_name)
-                if PRINT_TRIGGER_LOG:
-                    print(f"[cleanup-release] lane={lane_name} key={key_name}")
-            active_holds.clear()
+        for lane_name in list(active_hold_track.keys()):
+            release_hold_lane(lane_name, reason="cleanup", now_t=time.perf_counter(), frame_id=frame_id)
+        active_hold_track.clear()
 
-            for lane_name, (_, key_name) in list(active_taps.items()):
-                if ENABLE_KEYBOARD_ACTION and lane_name not in active_holds:
-                    _key_up(key_name)
-                if PRINT_TRIGGER_LOG and PRINT_HOLD_REFRESH_LOG:
-                    print(f"[cleanup-tap-release] lane={lane_name} key={key_name}")
-            active_taps.clear()
-            pending_tap_counts.clear()
+        for lane_name in list(active_tap_releases.keys()):
+            key_name = lane_key_map[lane_name]
+            if ENABLE_KEYBOARD_ACTION:
+                _key_up(key_name)
+            tap_tid = active_tap_track.get(lane_name)
+            if tap_tid is not None and tap_tid in track_index:
+                track_index[tap_tid].release_sent_ts = time.perf_counter()
+            if PRINT_TRIGGER_LOG and PRINT_HOLD_REFRESH_LOG:
+                print(f"[cleanup-tap-release] lane={lane_name} key={key_name} track={tap_tid}")
+        active_tap_releases.clear()
+        active_tap_track.clear()
+        _leave_high_precision_timer(timer_high_precision_enabled)
 
     if show_window:
         cv2.destroyAllWindows()
@@ -792,5 +1424,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-
