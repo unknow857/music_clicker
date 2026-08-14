@@ -1,0 +1,13 @@
+# Real-time runtime
+numpy>=2.0
+opencv-python>=4.10
+onnxruntime>=1.20
+dxcam>=0.0.5
+
+# Training and dataset utilities
+ultralytics>=8.3
+PyYAML>=6.0
+Pillow>=10.0
+
+# Tests
+pytest>=8.0

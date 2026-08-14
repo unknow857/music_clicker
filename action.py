@@ -88,7 +88,7 @@ TAP_DURATION_SEC = 0.01  # 点按按下持续时间（秒）。
 PRINT_KEY_IO_LOG = False  # 是否打印按键注入明细日志。
 PRINT_HOLD_REFRESH_LOG = False  # 是否打印长按续期日志。
 
-# Per-lane tracking + ETA scheduling + online calibration
+# Per-lane tracking + ETA scheduling
 TRACK_MATCH_MAX_DIST_PX = 150.0  # 轨迹匹配最大距离（像素）。
 TRACK_SHORT_MISS_SEC = 0.030  # 轨迹短时丢失容忍（秒）。
 TRACK_CONFIRM_FRAMES = 2  # 触发前最少确认帧数。
@@ -98,10 +98,9 @@ ETA_FREEZE_NEAR_LINE_PX = 28.0  # 近判定线时冻结 ETA 的距离（像素�
 KALMAN_SPEED_GAIN = 0.35  # 速度 Kalman 增益。
 TRACK_SPEED_BLEND = 0.70  # 速度融合权重（EMA 与 Kalman）。
 
-L_TOTAL_SEC = 0.030  # 系统总延迟初值（秒）。
-L_TOTAL_MIN_SEC = 0.000  # 总延迟下限（秒）。
-L_TOTAL_MAX_SEC = 0.120  # 总延迟上限（秒）。
-L_TOTAL_ADAPT_ALPHA = 0.08  # 在线自适应总延迟的平滑系数。
+# 固定动作提前量。轨迹命中时刻已经基于抓帧时间计算，因此这里不要再包含
+# 抓屏、排队或推理耗时；只填写经外部判定校准得到的输入/游戏响应提前量。
+ACTION_LEAD_SEC = 0.030
 TRIGGER_OFFSET_TAP_SEC = 0.000  # 短按额外时间偏移（秒）。
 TRIGGER_OFFSET_HOLD_SEC = 0.000  # 长按额外时间偏移（秒）。
 
@@ -115,21 +114,20 @@ LONG_HOLD_TIMEOUT_SEC = 4.20  # 长按超时保护（秒）。
 LN_MIN_DURATION_SEC = 0.05  # LN 预测长度下限（秒）。
 LN_MAX_DURATION_SEC = 4.00  # LN 预测长度上限（秒）。
 LN_RELEASE_TIME_EARLY_SEC = 0.010  # 按预测释放时间提前量（秒）。
-LN_PREDICT_TIMEOUT_EXTRA_SEC = 0.18  # 预测释放后仍未抬起时的兜底超时（秒）。
 
 ENABLE_HIGH_PRECISION_TIMER = True
 WINDOWS_TIMER_RESOLUTION_MS = 1
 PRECISE_WAIT_COARSE_SEC = 0.0025
 PRECISE_WAIT_SPIN_SEC = 0.0010
 
-CALIB_LOG_EVERY = 24  # 每 N 次触发打印一次校准日志。
-CALIB_LOG_KEEP_MAX = 600  # 校准日志最大保留条数。
+TIMING_LOG_EVERY = 24  # 每 N 次触发打印一次时序日志。
+TIMING_LOG_KEEP_MAX = 600  # 时序日志最大保留条数。
 
 # Loop behavior
 FPS = 60.0  # 主循环目标帧率；<0 表示不限速。
 CAPTURE_FPS = 100.0  # 抓屏线程目标帧率；<0 表示不限速。
-CAPTURE_QUEUE_MAX = 3  # 抓屏到推理队列最大长度。
-INFER_QUEUE_MAX = 3  # 推理到调度队列最大长度。
+CAPTURE_QUEUE_MAX = 1  # 实时链路只保留最新抓帧，避免处理陈旧画面。
+INFER_QUEUE_MAX = 1  # 实时链路只保留最新推理结果。
 SCHEDULER_IDLE_SLEEP_SEC = 0.0015  # 调度线程空转休眠时长（秒）。
 SHOW_WINDOW = False  # 是否显示可视化窗口。
 PRINT_EMPTY = False  # 无触发时是否打印帧信息。
@@ -414,7 +412,7 @@ class LaneTrack:
     speed_kalman: float = DEFAULT_NOTE_SPEED_PX_PER_SEC
 
     eta_sec: Optional[float] = None
-    eta_frozen_sec: Optional[float] = None
+    predicted_hit_frozen_ts: Optional[float] = None
     predicted_hit_ts: Optional[float] = None
     scheduled_press_ts: Optional[float] = None
 
@@ -428,7 +426,7 @@ class LaneTrack:
 
 
 @dataclass
-class CalibrationRecord:
+class TimingRecord:
     track_id: int
     lane_name: str
     action_type: int
@@ -437,13 +435,13 @@ class CalibrationRecord:
     predicted_hit_ts: Optional[float]
     scheduled_press_ts: Optional[float]
     actual_press_ts: float
-    result: Optional[str] = None
 
 
 @dataclass
 class CapturePacket:
     frame_id: int
     capture_start_ts: float
+    observation_ts: float
     frame: np.ndarray
 
 
@@ -451,6 +449,8 @@ class CapturePacket:
 class InferencePacket:
     frame_id: int
     capture_start_ts: float
+    observation_ts: float
+    infer_start_ts: float
     frame: np.ndarray
     detections: List[Dict[str, float]]
     infer_done_ts: float
@@ -461,21 +461,13 @@ def _clamp(v: float, lo: float, hi: float) -> float:
 
 
 def _queue_put_latest(q: "queue.Queue[Any]", item: Any) -> None:
-    try:
-        q.put_nowait(item)
-        return
-    except queue.Full:
-        pass
-
-    try:
-        q.get_nowait()
-    except queue.Empty:
-        pass
-
-    try:
-        q.put_nowait(item)
-    except queue.Full:
-        pass
+    # 实时流水线宁可丢帧也不能积压：每次发布前清空旧包，仅保留最新包。
+    while True:
+        try:
+            q.get_nowait()
+        except queue.Empty:
+            break
+    q.put_nowait(item)
 
 
 def _enter_high_precision_timer() -> bool:
@@ -657,13 +649,13 @@ def _associate_lane_tracks(
     return matched, unmatched_tracks, unmatched_obs
 
 
-def _update_track_from_observation(track: LaneTrack, obs: NoteObservation, now_t: float) -> None:
+def _update_track_from_observation(track: LaneTrack, obs: NoteObservation, observation_ts: float) -> None:
     prev_head = track.head_y if track.seen_frames > 0 else None
     prev_ts = track.last_seen_ts if track.seen_frames > 0 else None
 
     track.prev_head_y = prev_head
     track.prev_seen_ts = prev_ts
-    track.last_seen_ts = now_t
+    track.last_seen_ts = observation_ts
     track.seen_frames += 1
     track.missed_since_ts = None
 
@@ -687,28 +679,35 @@ def _update_track_from_observation(track: LaneTrack, obs: NoteObservation, now_t
         prev_y=prev_head,
         prev_t=prev_ts,
         curr_y=track.head_y,
-        curr_t=now_t,
+        curr_t=observation_ts,
         prev_speed=track.speed_ema,
     )
 
     if prev_head is not None and prev_ts is not None:
-        dt = now_t - prev_ts
+        dt = observation_ts - prev_ts
         if 1e-4 < dt <= 0.20:
             dy = track.head_y - prev_head
             if dy > 0.4:
                 inst_speed = _clamp(dy / dt, MIN_NOTE_SPEED_PX_PER_SEC, MAX_NOTE_SPEED_PX_PER_SEC)
                 track.speed_kalman = _update_speed_kalman(track.speed_kalman, inst_speed)
 
-    eta = _eta_to_judge_line(track.head_y, _track_speed(track))
+    raw_eta = _eta_to_judge_line(track.head_y, _track_speed(track))
+    raw_hit_ts = observation_ts + raw_eta
     if abs(track.dist_to_line) <= ETA_FREEZE_NEAR_LINE_PX:
-        if track.eta_frozen_sec is None:
-            track.eta_frozen_sec = eta
-        eta = track.eta_frozen_sec
+        # Freeze the absolute hit timestamp. Freezing the remaining ETA and then
+        # adding it to every newer frame timestamp would move the target later.
+        if track.predicted_hit_frozen_ts is None:
+            track.predicted_hit_frozen_ts = raw_hit_ts
+        predicted_hit_ts = track.predicted_hit_frozen_ts
     else:
-        track.eta_frozen_sec = None
+        track.predicted_hit_frozen_ts = None
+        predicted_hit_ts = raw_hit_ts
 
-    track.eta_sec = eta
-    track.predicted_hit_ts = now_t + eta
+    track.predicted_hit_ts = predicted_hit_ts
+    track.eta_sec = predicted_hit_ts - observation_ts
+
+    if track.hold_active:
+        _refresh_hold_release_deadline(track)
 
 
 def _is_one_shot_track(track: LaneTrack) -> bool:
@@ -718,11 +717,67 @@ def _is_one_shot_track(track: LaneTrack) -> bool:
     )
 
 
-def _schedule_press_time(track: LaneTrack, l_total_sec: float) -> Optional[float]:
+def _schedule_press_time(track: LaneTrack, action_lead_sec: float) -> Optional[float]:
     if track.predicted_hit_ts is None:
         return None
     offset = TRIGGER_OFFSET_HOLD_SEC if track.action_type == 1 else TRIGGER_OFFSET_TAP_SEC
-    return track.predicted_hit_ts - l_total_sec - offset
+    return track.predicted_hit_ts - action_lead_sec - offset
+
+
+def _is_press_due(track: LaneTrack, decision_now: float) -> bool:
+    return (
+        track.press_sent_ts is None
+        and track.scheduled_press_ts is not None
+        and track.scheduled_press_ts <= decision_now + CHORD_MERGE_SEC
+    )
+
+
+def _refresh_hold_release_deadline(track: LaneTrack) -> Optional[float]:
+    """Create or monotonically extend a long-note release deadline."""
+    if track.action_type != 1 or track.press_sent_ts is None or track.predicted_hit_ts is None:
+        return track.predicted_release_ts
+
+    speed_for_release = _track_speed(track)
+    ln_height_px = (
+        track.ln_height_px
+        if track.ln_height_px is not None
+        else max(1.0, track.bottom_y - track.top_y)
+    )
+    ln_duration = _clamp(
+        ln_height_px / speed_for_release,
+        LN_MIN_DURATION_SEC,
+        LN_MAX_DURATION_SEC,
+    )
+    track.ln_duration_est_sec = ln_duration
+
+    absolute_timeout = track.press_sent_ts + LONG_HOLD_TIMEOUT_SEC
+    candidate_release_ts = max(
+        track.press_sent_ts,
+        track.press_sent_ts + ln_duration - LN_RELEASE_TIME_EARLY_SEC,
+    )
+    candidate_release_ts = min(candidate_release_ts, absolute_timeout)
+    if track.predicted_release_ts is None or candidate_release_ts > track.predicted_release_ts:
+        track.predicted_release_ts = candidate_release_ts
+    track.hold_timeout_ts = absolute_timeout
+    return track.predicted_release_ts
+
+
+def _hold_release_reason(
+    track: LaneTrack,
+    now_t: float,
+    *,
+    allow_visual_release: bool,
+) -> Optional[str]:
+    """Return the first due release reason using the scheduler's wall clock."""
+    if track.predicted_release_ts is not None and now_t >= track.predicted_release_ts:
+        return "predicted_release"
+    if allow_visual_release and track.top_y >= float(JUDGE_LINE_Y) - LONG_TAIL_RELEASE_EARLY_PX:
+        return "tail_release_visual"
+    if track.missed_since_ts is not None and now_t - track.missed_since_ts > LONG_LOST_RELEASE_SEC:
+        return "lost_too_long"
+    if track.hold_timeout_ts is not None and now_t >= track.hold_timeout_ts:
+        return "hold_timeout"
+    return None
 
 
 def _validate_config() -> None:
@@ -762,10 +817,8 @@ def _validate_config() -> None:
         raise ValueError("TRACK_SHORT_MISS_SEC must be > 0")
     if TRACK_MATCH_MAX_DIST_PX <= 0:
         raise ValueError("TRACK_MATCH_MAX_DIST_PX must be > 0")
-    if not (0.0 <= L_TOTAL_MIN_SEC <= L_TOTAL_SEC <= L_TOTAL_MAX_SEC):
-        raise ValueError("Require L_TOTAL_MIN_SEC <= L_TOTAL_SEC <= L_TOTAL_MAX_SEC and all >= 0")
-    if not (0.0 < L_TOTAL_ADAPT_ALPHA <= 1.0):
-        raise ValueError("L_TOTAL_ADAPT_ALPHA must be in (0, 1]")
+    if ACTION_LEAD_SEC < 0:
+        raise ValueError("ACTION_LEAD_SEC must be >= 0")
     if CHORD_MERGE_SEC < 0 or LANE_DEDUPE_WINDOW_SEC < 0:
         raise ValueError("CHORD_MERGE_SEC and LANE_DEDUPE_WINDOW_SEC must be >= 0")
     if LONG_TAIL_RELEASE_EARLY_PX < 0:
@@ -774,16 +827,16 @@ def _validate_config() -> None:
         raise ValueError("LONG_LOST_RELEASE_SEC and LONG_HOLD_TIMEOUT_SEC must be > 0")
     if LN_MIN_DURATION_SEC <= 0 or LN_MAX_DURATION_SEC < LN_MIN_DURATION_SEC:
         raise ValueError("Invalid LN duration range")
-    if LN_RELEASE_TIME_EARLY_SEC < 0 or LN_PREDICT_TIMEOUT_EXTRA_SEC < 0:
-        raise ValueError("LN release timing constants must be >= 0")
+    if LN_RELEASE_TIME_EARLY_SEC < 0:
+        raise ValueError("LN_RELEASE_TIME_EARLY_SEC must be >= 0")
     if WINDOWS_TIMER_RESOLUTION_MS <= 0:
         raise ValueError("WINDOWS_TIMER_RESOLUTION_MS must be > 0")
     if PRECISE_WAIT_COARSE_SEC <= 0 or PRECISE_WAIT_SPIN_SEC < 0:
         raise ValueError("Invalid precise wait configuration")
     if PRECISE_WAIT_COARSE_SEC < PRECISE_WAIT_SPIN_SEC:
         raise ValueError("PRECISE_WAIT_COARSE_SEC must be >= PRECISE_WAIT_SPIN_SEC")
-    if CALIB_LOG_EVERY < 0 or CALIB_LOG_KEEP_MAX < 1:
-        raise ValueError("Invalid calibration log config")
+    if TIMING_LOG_EVERY < 0 or TIMING_LOG_KEEP_MAX < 1:
+        raise ValueError("Invalid timing log config")
     for lane in LANES:
         if float(lane["x_min"]) >= float(lane["x_max"]):
             raise ValueError(f"Invalid lane range: {lane}")
@@ -793,8 +846,10 @@ def _validate_config() -> None:
 
 
 
-def main() -> None:
+def main(max_processed_frames: Optional[int] = None) -> None:
     _validate_config()
+    if max_processed_frames is not None and max_processed_frames < 1:
+        raise ValueError("max_processed_frames must be >= 1 when provided")
     DetectorCls = _load_detector_cls()
     detector = DetectorCls(
         model_path=MODEL_PATH,
@@ -818,8 +873,7 @@ def main() -> None:
     active_hold_track: Dict[str, int] = {}
     last_press_by_lane_track: DefaultDict[str, Dict[int, float]] = defaultdict(dict)
 
-    adaptive_l_total_sec = _clamp(L_TOTAL_SEC, L_TOTAL_MIN_SEC, L_TOTAL_MAX_SEC)
-    calibration_logs: List[CalibrationRecord] = []
+    timing_logs: List[TimingRecord] = []
 
     capture_queue: "queue.Queue[CapturePacket]" = queue.Queue(maxsize=CAPTURE_QUEUE_MAX)
     infer_queue: "queue.Queue[InferencePacket]" = queue.Queue(maxsize=INFER_QUEUE_MAX)
@@ -835,14 +889,14 @@ def main() -> None:
         track: LaneTrack,
         action_desc: str,
         send_ok: bool,
-        capture_start: float,
+        source_observation_ts: float,
         press_ts: float,
     ) -> None:
         nonlocal latency_count, latency_sum, latency_max
 
         latency_ms: Optional[float] = None
         if ENABLE_DECISION_LATENCY:
-            latency_ms = (press_ts - capture_start) * 1000.0
+            latency_ms = (press_ts - source_observation_ts) * 1000.0
             latency_count += 1
             latency_sum += latency_ms
             latency_max = max(latency_max, latency_ms)
@@ -854,7 +908,7 @@ def main() -> None:
             f"[trigger] frame={frame_id} lane={track.lane_name} key={track.key_name} "
             f"track={track.track_id} class={track.cls_id} type={track.action_type} action={action_desc} "
             f"conf={track.last_conf:.3f} screen=({track.center_x:.1f},{track.head_y:.1f}) "
-            f"send_ok={send_ok} L_total_ms={adaptive_l_total_sec * 1000.0:.1f}"
+            f"send_ok={send_ok} action_lead_ms={ACTION_LEAD_SEC * 1000.0:.1f}"
         )
 
         if track.eta_sec is not None:
@@ -921,10 +975,10 @@ def main() -> None:
                     f"track={tap_track_id} send_ok={send_ok}"
                 )
 
-    def record_calibration(track: LaneTrack, press_ts: float) -> None:
-        nonlocal adaptive_l_total_sec
-
-        record = CalibrationRecord(
+    def record_timing_sample(track: LaneTrack, press_ts: float) -> None:
+        # This is intentionally observation-only. Without an external game
+        # judgement signal, deriving latency from our own schedule is circular.
+        record = TimingRecord(
             track_id=track.track_id,
             lane_name=track.lane_name,
             action_type=track.action_type,
@@ -933,36 +987,25 @@ def main() -> None:
             predicted_hit_ts=track.predicted_hit_ts,
             scheduled_press_ts=track.scheduled_press_ts,
             actual_press_ts=press_ts,
-            result=None,
         )
-        calibration_logs.append(record)
-        if len(calibration_logs) > CALIB_LOG_KEEP_MAX:
-            del calibration_logs[: len(calibration_logs) - CALIB_LOG_KEEP_MAX]
+        timing_logs.append(record)
+        if len(timing_logs) > TIMING_LOG_KEEP_MAX:
+            del timing_logs[: len(timing_logs) - TIMING_LOG_KEEP_MAX]
 
-        if track.predicted_hit_ts is not None:
-            offset = TRIGGER_OFFSET_HOLD_SEC if track.action_type == 1 else TRIGGER_OFFSET_TAP_SEC
-            observed_l_total = track.predicted_hit_ts - press_ts - offset
-            if L_TOTAL_MIN_SEC <= observed_l_total <= L_TOTAL_MAX_SEC * 2.0:
-                adaptive_l_total_sec = _clamp(
-                    (1.0 - L_TOTAL_ADAPT_ALPHA) * adaptive_l_total_sec + L_TOTAL_ADAPT_ALPHA * observed_l_total,
-                    L_TOTAL_MIN_SEC,
-                    L_TOTAL_MAX_SEC,
-                )
-
-        if PRINT_TRIGGER_LOG and CALIB_LOG_EVERY > 0 and len(calibration_logs) % CALIB_LOG_EVERY == 0:
+        if PRINT_TRIGGER_LOG and TIMING_LOG_EVERY > 0 and len(timing_logs) % TIMING_LOG_EVERY == 0:
             lead_samples = [
                 (r.predicted_hit_ts - r.actual_press_ts) * 1000.0
-                for r in calibration_logs
+                for r in timing_logs
                 if r.predicted_hit_ts is not None
             ]
             avg_lead = sum(lead_samples) / max(1, len(lead_samples))
             print(
-                f"[calib] count={len(calibration_logs)} "
-                f"adaptive_L_total_ms={adaptive_l_total_sec * 1000.0:.2f} "
+                f"[timing] count={len(timing_logs)} "
+                f"action_lead_ms={ACTION_LEAD_SEC * 1000.0:.2f} "
                 f"avg_predicted_lead_ms={avg_lead:.2f}"
             )
 
-    def press_track(track: LaneTrack, frame_id: int, capture_start: float) -> None:
+    def press_track(track: LaneTrack, frame_id: int, source_observation_ts: float) -> None:
         now_t = time.perf_counter()
         lane_name = track.lane_name
         key_name = track.key_name
@@ -996,19 +1039,11 @@ def main() -> None:
 
             track.press_sent_ts = now_t
             track.hold_active = True
-            speed_for_release = _track_speed(track)
-            ln_height_px = track.ln_height_px if track.ln_height_px is not None else max(1.0, track.bottom_y - track.top_y)
-            ln_duration = _clamp(ln_height_px / speed_for_release, LN_MIN_DURATION_SEC, LN_MAX_DURATION_SEC)
-            track.ln_duration_est_sec = ln_duration
-            track.predicted_release_ts = now_t + max(0.0, ln_duration - LN_RELEASE_TIME_EARLY_SEC)
-            track.hold_timeout_ts = min(
-                now_t + LONG_HOLD_TIMEOUT_SEC,
-                track.predicted_release_ts + LN_PREDICT_TIMEOUT_EXTRA_SEC,
-            )
+            _refresh_hold_release_deadline(track)
             active_hold_track[lane_name] = track.track_id
 
-            record_calibration(track, now_t)
-            emit_trigger_log(frame_id, track, "press_hold_head", send_ok, capture_start, now_t)
+            record_timing_sample(track, now_t)
+            emit_trigger_log(frame_id, track, "press_hold_head", send_ok, source_observation_ts, now_t)
             return
 
         if lane_name in active_hold_track:
@@ -1032,8 +1067,124 @@ def main() -> None:
         active_tap_track[lane_name] = track.track_id
         track.press_sent_ts = now_t
 
-        record_calibration(track, now_t)
-        emit_trigger_log(frame_id, track, f"press_tap(hold={tap_hold_sec * 1000.0:.0f}ms)", send_ok, capture_start, now_t)
+        record_timing_sample(track, now_t)
+        emit_trigger_log(
+            frame_id,
+            track,
+            f"press_tap(hold={tap_hold_sec * 1000.0:.0f}ms)",
+            send_ok,
+            source_observation_ts,
+            now_t,
+        )
+
+    def release_due_holds(
+        now_t: float,
+        frame_id: int,
+        *,
+        allow_visual_release: bool,
+    ) -> None:
+        for lane_name, hold_tid in list(active_hold_track.items()):
+            track = track_index.get(hold_tid)
+            if track is None:
+                release_hold_lane(lane_name, reason="track_missing", now_t=now_t, frame_id=frame_id)
+                continue
+            reason = _hold_release_reason(
+                track,
+                now_t,
+                allow_visual_release=allow_visual_release,
+            )
+            if reason is not None:
+                release_hold_lane(lane_name, reason=reason, now_t=now_t, frame_id=frame_id)
+
+    def refresh_press_schedules(decision_now: float) -> None:
+        for lane_tracks in tracks_by_lane.values():
+            for track in lane_tracks:
+                if track.press_sent_ts is not None or track.predicted_hit_ts is None:
+                    continue
+                if (
+                    track.missed_since_ts is not None
+                    and decision_now - track.missed_since_ts > TRACK_SHORT_MISS_SEC
+                ):
+                    track.scheduled_press_ts = None
+                    continue
+
+                need_frames = 1 if _is_one_shot_track(track) else TRACK_CONFIRM_FRAMES
+                if track.seen_frames < need_frames:
+                    continue
+                track.scheduled_press_ts = _schedule_press_time(track, ACTION_LEAD_SEC)
+
+    def dispatch_due_presses(decision_now: float, frame_id: int) -> None:
+        ready_tracks: List[LaneTrack] = []
+        for lane_tracks in tracks_by_lane.values():
+            for track in lane_tracks:
+                if not _is_press_due(track, decision_now):
+                    continue
+                if (
+                    track.missed_since_ts is not None
+                    and decision_now - track.missed_since_ts > TRACK_SHORT_MISS_SEC
+                ):
+                    continue
+                ready_tracks.append(track)
+
+        ready_tracks.sort(
+            key=lambda t: (
+                1e18 if t.scheduled_press_ts is None else t.scheduled_press_ts,
+                t.lane_name,
+                t.track_id,
+            )
+        )
+
+        idx = 0
+        while idx < len(ready_tracks):
+            base = ready_tracks[idx]
+            base_ts = decision_now if base.scheduled_press_ts is None else base.scheduled_press_ts
+            group: List[LaneTrack] = []
+            while idx < len(ready_tracks):
+                cur = ready_tracks[idx]
+                cur_ts = decision_now if cur.scheduled_press_ts is None else cur.scheduled_press_ts
+                if cur_ts > base_ts + CHORD_MERGE_SEC:
+                    break
+                group.append(cur)
+                idx += 1
+
+            # One action per lane in one dispatch batch; prefer the earlier
+            # schedule, then a hold when timestamps are identical.
+            lane_choice: Dict[str, LaneTrack] = {}
+            for track in group:
+                prev = lane_choice.get(track.lane_name)
+                if prev is None:
+                    lane_choice[track.lane_name] = track
+                    continue
+                prev_ts = decision_now if prev.scheduled_press_ts is None else prev.scheduled_press_ts
+                curr_ts = decision_now if track.scheduled_press_ts is None else track.scheduled_press_ts
+                if curr_ts < prev_ts or (
+                    abs(curr_ts - prev_ts) <= 1e-6
+                    and track.action_type > prev.action_type
+                ):
+                    lane_choice[track.lane_name] = track
+
+            for track in sorted(
+                lane_choice.values(),
+                key=lambda t: (
+                    1e18 if t.scheduled_press_ts is None else t.scheduled_press_ts,
+                    t.lane_name,
+                ),
+            ):
+                dispatch_target = (
+                    time.perf_counter()
+                    if track.scheduled_press_ts is None
+                    else float(track.scheduled_press_ts)
+                )
+                if dispatch_target > time.perf_counter():
+                    _precise_wait_until(dispatch_target)
+                dispatch_now = time.perf_counter()
+                release_due_taps(dispatch_now, frame_id)
+                release_due_holds(
+                    dispatch_now,
+                    frame_id,
+                    allow_visual_release=False,
+                )
+                press_track(track, frame_id, track.last_seen_ts)
 
     def capture_worker(region: Dict[str, int]) -> None:
         frame_id_local = 0
@@ -1052,9 +1203,15 @@ def main() -> None:
 
                     capture_start = time.perf_counter()
                     frame = _capture_region(capture, region)
+                    capture_done = time.perf_counter()
+                    # dxcam does not expose a presentation timestamp through
+                    # this adapter, so use the grab interval midpoint as the
+                    # best monotonic estimate of when the pixels were sampled.
+                    observation_ts = (capture_start + capture_done) * 0.5
                     packet = CapturePacket(
                         frame_id=frame_id_local,
                         capture_start_ts=capture_start,
+                        observation_ts=observation_ts,
                         frame=frame,
                     )
                     frame_id_local += 1
@@ -1071,10 +1228,13 @@ def main() -> None:
                 except queue.Empty:
                     continue
 
+                infer_start = time.perf_counter()
                 detections = detector.detect(cap_packet.frame)
                 infer_packet = InferencePacket(
                     frame_id=cap_packet.frame_id,
                     capture_start_ts=cap_packet.capture_start_ts,
+                    observation_ts=cap_packet.observation_ts,
+                    infer_start_ts=infer_start,
                     frame=cap_packet.frame,
                     detections=detections,
                     infer_done_ts=time.perf_counter(),
@@ -1114,7 +1274,7 @@ def main() -> None:
     )
     print(
         "timing="
-        f"L_total_ms={adaptive_l_total_sec * 1000.0:.1f} "
+        f"action_lead_ms={ACTION_LEAD_SEC * 1000.0:.1f} "
         f"chord_ms={CHORD_MERGE_SEC * 1000.0:.1f} "
         f"lane_dedupe_ms={LANE_DEDUPE_WINDOW_SEC * 1000.0:.1f}"
     )
@@ -1150,12 +1310,10 @@ def main() -> None:
     infer_thread.start()
 
     frame_id = 0
+    processed_frames = 0
 
     try:
         while not stop_event.is_set():
-            loop_now = time.perf_counter()
-            release_due_taps(loop_now, frame_id)
-
             try:
                 worker_name, worker_trace = worker_errors.get_nowait()
                 print(f"[error] worker={worker_name}\n{worker_trace}")
@@ -1164,12 +1322,26 @@ def main() -> None:
                 pass
 
             try:
-                infer_packet = infer_queue.get(timeout=SCHEDULER_IDLE_SLEEP_SEC)
+                # If a fresh observation is already available, consume it before
+                # acting on an older long-note release estimate.
+                infer_packet = infer_queue.get_nowait()
             except queue.Empty:
-                continue
+                loop_now = time.perf_counter()
+                release_due_taps(loop_now, frame_id)
+                release_due_holds(
+                    loop_now,
+                    frame_id,
+                    allow_visual_release=False,
+                )
+                refresh_press_schedules(loop_now)
+                dispatch_due_presses(loop_now, frame_id)
+                try:
+                    infer_packet = infer_queue.get(timeout=SCHEDULER_IDLE_SLEEP_SEC)
+                except queue.Empty:
+                    continue
 
             frame_id = infer_packet.frame_id
-            capture_start = infer_packet.capture_start_ts
+            observation_ts = infer_packet.observation_ts
             frame = infer_packet.frame
             detections = infer_packet.detections
             lane_observations = _build_lane_observations(
@@ -1177,7 +1349,7 @@ def main() -> None:
                 region_left=region_left,
                 region_top=region_top,
             )
-            frame_now = infer_packet.infer_done_ts
+            decision_now = time.perf_counter()
 
             # Update lane tracks by nearest-match association.
             for lane_name in lane_map:
@@ -1186,15 +1358,15 @@ def main() -> None:
                 matched, unmatched_tracks, unmatched_obs = _associate_lane_tracks(
                     tracks=lane_tracks,
                     observations=obs_list,
-                    now_t=frame_now,
+                    now_t=observation_ts,
                 )
 
                 for track, obs in matched:
-                    _update_track_from_observation(track, obs, frame_now)
+                    _update_track_from_observation(track, obs, observation_ts)
 
                 for track in unmatched_tracks:
                     if track.missed_since_ts is None:
-                        track.missed_since_ts = frame_now
+                        track.missed_since_ts = observation_ts
 
                 for obs in unmatched_obs:
                     track = LaneTrack(
@@ -1204,115 +1376,32 @@ def main() -> None:
                         key_name=obs.key_name,
                         cls_id=obs.cls_id,
                         action_type=obs.action_type,
-                        first_seen_ts=frame_now,
-                        last_seen_ts=frame_now,
+                        first_seen_ts=observation_ts,
+                        last_seen_ts=observation_ts,
                     )
                     next_track_id += 1
-                    _update_track_from_observation(track, obs, frame_now)
+                    _update_track_from_observation(track, obs, observation_ts)
                     lane_tracks.append(track)
                     track_index[track.track_id] = track
 
-            # Maintain/release active holds.
-            for lane_name, hold_tid in list(active_hold_track.items()):
-                track = track_index.get(hold_tid)
-                if track is None:
-                    release_hold_lane(lane_name, reason="track_missing", now_t=frame_now, frame_id=frame_id)
-                    continue
-
-                # Primary release signal: remember LN length at head and release by predicted time.
-                if track.predicted_release_ts is not None and frame_now >= track.predicted_release_ts:
-                    release_hold_lane(lane_name, reason="predicted_release", now_t=frame_now, frame_id=frame_id)
-                    continue
-
-                # Visual tail still acts as an auxiliary early-release signal.
-                if track.top_y >= float(JUDGE_LINE_Y) - LONG_TAIL_RELEASE_EARLY_PX:
-                    release_hold_lane(lane_name, reason="tail_release_visual", now_t=frame_now, frame_id=frame_id)
-                    continue
-
-                # Fallbacks for severe occlusion or desync.
-                if frame_now - track.last_seen_ts > LONG_LOST_RELEASE_SEC:
-                    release_hold_lane(lane_name, reason="lost_too_long", now_t=frame_now, frame_id=frame_id)
-                    continue
-                if track.hold_timeout_ts is not None and frame_now >= track.hold_timeout_ts:
-                    release_hold_lane(lane_name, reason="hold_timeout", now_t=frame_now, frame_id=frame_id)
-                    continue
-
-            # Schedule due notes (2-frame confirm default, high-conf near-line one-shot).
-            ready_tracks: List[LaneTrack] = []
-            for lane_name, lane_tracks in tracks_by_lane.items():
-                for track in lane_tracks:
-                    if track.press_sent_ts is not None:
-                        continue
-                    if track.predicted_hit_ts is None:
-                        continue
-                    if track.missed_since_ts is not None and (frame_now - track.last_seen_ts) > TRACK_SHORT_MISS_SEC:
-                        continue
-
-                    need_frames = 1 if _is_one_shot_track(track) else TRACK_CONFIRM_FRAMES
-                    if track.seen_frames < need_frames:
-                        continue
-
-                    schedule_ts = _schedule_press_time(track, adaptive_l_total_sec)
-                    if schedule_ts is None:
-                        continue
-                    track.scheduled_press_ts = schedule_ts
-                    if schedule_ts <= frame_now + CHORD_MERGE_SEC:
-                        ready_tracks.append(track)
-
-            ready_tracks.sort(
-                key=lambda t: (
-                    1e18 if t.scheduled_press_ts is None else t.scheduled_press_ts,
-                    t.lane_name,
-                    t.track_id,
-                )
+            # Refresh deadlines from the new observation, then execute them
+            # against the scheduler wall clock rather than the packet timestamp.
+            decision_now = time.perf_counter()
+            release_due_taps(decision_now, frame_id)
+            release_due_holds(
+                decision_now,
+                frame_id,
+                allow_visual_release=True,
             )
-
-            # Merge near-simultaneous hits as chord (<= 8ms).
-            idx = 0
-            while idx < len(ready_tracks):
-                base = ready_tracks[idx]
-                base_ts = frame_now if base.scheduled_press_ts is None else base.scheduled_press_ts
-                group: List[LaneTrack] = []
-                while idx < len(ready_tracks):
-                    cur = ready_tracks[idx]
-                    cur_ts = frame_now if cur.scheduled_press_ts is None else cur.scheduled_press_ts
-                    if cur_ts > base_ts + CHORD_MERGE_SEC:
-                        break
-                    group.append(cur)
-                    idx += 1
-
-                # One action per lane in one dispatch batch; prefer earlier schedule and hold.
-                lane_choice: Dict[str, LaneTrack] = {}
-                for track in group:
-                    prev = lane_choice.get(track.lane_name)
-                    if prev is None:
-                        lane_choice[track.lane_name] = track
-                        continue
-                    prev_ts = frame_now if prev.scheduled_press_ts is None else prev.scheduled_press_ts
-                    curr_ts = frame_now if track.scheduled_press_ts is None else track.scheduled_press_ts
-                    if curr_ts < prev_ts:
-                        lane_choice[track.lane_name] = track
-                    elif abs(curr_ts - prev_ts) <= 1e-6 and track.action_type > prev.action_type:
-                        lane_choice[track.lane_name] = track
-
-                for track in sorted(
-                    lane_choice.values(),
-                    key=lambda t: (1e18 if t.scheduled_press_ts is None else t.scheduled_press_ts, t.lane_name),
-                ):
-                    dispatch_target = (
-                        time.perf_counter()
-                        if track.scheduled_press_ts is None
-                        else float(track.scheduled_press_ts)
-                    )
-                    if dispatch_target > time.perf_counter():
-                        _precise_wait_until(dispatch_target)
-                    press_track(track, frame_id, capture_start)
+            refresh_press_schedules(decision_now)
+            dispatch_due_presses(decision_now, frame_id)
 
             # Prune stale tracks.
+            decision_now = time.perf_counter()
             for lane_name, lane_tracks in list(tracks_by_lane.items()):
                 kept: List[LaneTrack] = []
                 for track in lane_tracks:
-                    stale_sec = frame_now - track.last_seen_ts
+                    stale_sec = decision_now - track.last_seen_ts
                     remove_track = False
 
                     if track.hold_active:
@@ -1320,23 +1409,23 @@ def main() -> None:
                         continue
 
                     if track.action_type == 1:
-                        if track.release_sent_ts is not None and frame_now - track.release_sent_ts > 0.08:
+                        if track.release_sent_ts is not None and decision_now - track.release_sent_ts > 0.08:
                             remove_track = True
                         elif track.press_sent_ts is None:
                             if stale_sec > TRACK_SHORT_MISS_SEC and (
-                                track.predicted_hit_ts is None or frame_now - track.predicted_hit_ts > 0.12
+                                track.predicted_hit_ts is None or decision_now - track.predicted_hit_ts > 0.12
                             ):
                                 remove_track = True
                         elif lane_name not in active_hold_track and stale_sec > LONG_LOST_RELEASE_SEC:
                             remove_track = True
                     else:
                         if track.press_sent_ts is not None:
-                            if track.release_sent_ts is not None and frame_now - track.release_sent_ts > 0.08:
+                            if track.release_sent_ts is not None and decision_now - track.release_sent_ts > 0.08:
                                 remove_track = True
-                            elif frame_now - track.press_sent_ts > 0.30:
+                            elif decision_now - track.press_sent_ts > 0.30:
                                 remove_track = True
                         elif stale_sec > TRACK_SHORT_MISS_SEC and (
-                            track.predicted_hit_ts is None or frame_now - track.predicted_hit_ts > 0.10
+                            track.predicted_hit_ts is None or decision_now - track.predicted_hit_ts > 0.10
                         ):
                             remove_track = True
 
@@ -1354,7 +1443,8 @@ def main() -> None:
                 if not PRINT_TRIGGER_LOG:
                     print(f"frame={frame_id} centers_screen_xy={centers_screen}")
 
-            infer_ms = (time.perf_counter() - capture_start) * 1000.0
+            infer_ms = (infer_packet.infer_done_ts - infer_packet.infer_start_ts) * 1000.0
+            frame_age_ms = (time.perf_counter() - observation_ts) * 1000.0
 
             if HEARTBEAT_EVERY > 0 and frame_id % HEARTBEAT_EVERY == 0:
                 top_det_msg = "top=none"
@@ -1369,7 +1459,7 @@ def main() -> None:
                     f"[heartbeat] frame={frame_id} det={len(detections)} tracks={total_tracks} "
                     f"active_holds={len(active_hold_track)} taps_wait_release={len(active_tap_releases)} "
                     f"queue_ab={capture_queue.qsize()} queue_bc={infer_queue.qsize()} "
-                    f"infer_ms={infer_ms:.2f} {top_det_msg}"
+                    f"infer_ms={infer_ms:.2f} frame_age_ms={frame_age_ms:.2f} {top_det_msg}"
                 )
 
             if show_window:
@@ -1394,6 +1484,10 @@ def main() -> None:
                     print("OpenCV GUI backend unavailable, auto-disable SHOW_WINDOW.")
                     show_window = False
 
+            processed_frames += 1
+            if max_processed_frames is not None and processed_frames >= max_processed_frames:
+                stop_event.set()
+                break
             frame_id += 1
 
     finally:

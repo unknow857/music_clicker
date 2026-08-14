@@ -137,6 +137,7 @@
 - 按键映射：`lane_1/2/3/4 -> d/f/j/k`。
 - 长按采用状态机维护：
   - 首次命中时 `key_down`
+  - 释放 deadline 会随观测到的最长音符框单调延长
   - 按预测长度、视觉尾部、丢失超时和总超时决定 `key_up`
   - 退出时统一释放所有仍在按下的键
 
@@ -144,7 +145,9 @@
 
 - `CAPTURE_FPS` 控制抓屏线程目标帧率。
 - `TRACK_CONFIRM_FRAMES` 与 `ONE_SHOT_CONF_THRES` 控制触发稳定性。
-- `L_TOTAL_SEC` / `L_TOTAL_ADAPT_ALPHA` 用于估计总延迟并提前调度按键。
+- 轨迹速度和 ETA 使用抓帧时刻，推理完成时刻只用于延迟统计。
+- `ACTION_LEAD_SEC` 是固定动作提前量，只能根据外部游戏判定结果校准，不做自反馈更新。
+- 调度循环按绝对 deadline 检查按下与释放；即使暂时没有新推理包，也会继续执行已确认动作。
 - `CHORD_MERGE_SEC` 用于合并近同时命中的和弦。
 
 ### 6.4 日志与可观测性
@@ -169,11 +172,14 @@
 - `opencv-python`
 - `numpy`
 - `dxcam`
+- `PyYAML`
+- `Pillow`
+- `pytest`（测试）
 
 安装示例：
 
 ```bash
-python -m pip install ultralytics onnxruntime opencv-python numpy dxcam
+python -m pip install -r requirements.txt
 ```
 
 说明：
@@ -270,7 +276,7 @@ python -u action.py
 - 缩小触发线宽度
 - 增大 `TRACK_CONFIRM_FRAMES`
 - 调整 `ONE_SHOT_CONF_THRES`
-- 调整 `L_TOTAL_SEC` 与按键提前/延迟偏移
+- 调整 `ACTION_LEAD_SEC` 与按键提前/延迟偏移
 
 ---
 
